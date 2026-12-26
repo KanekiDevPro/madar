@@ -1,0 +1,17 @@
+import fs from 'node:fs/promises';
+import {build} from 'esbuild';
+import {execFileSync} from 'node:child_process';
+import crypto from 'node:crypto';
+await fs.mkdir('dist/legacy',{recursive:true});
+let html=(await fs.readFile('src/dashboard.html','utf8')).replace(/\r\n?/g,'\n');
+execFileSync(process.execPath,['node_modules/tailwindcss/lib/cli.js','-i','src/tailwind.css','-o','dist/legacy/dashboard.css','--minify'],{stdio:'inherit'});
+html=html.replace('<script src="https://cdn.tailwindcss.com"></script>',`<style>${await fs.readFile('dist/legacy/dashboard.css','utf8')}</style>`).replace(/<link[^>]*href="https:\/\/fonts\.[^>]*>/g,'');
+const scripts=[],bindings=[];
+html=html.replace(/\s(onclick|onchange|oninput)="([^"]*)"/g,(_,event,code)=>{const id=bindings.length;bindings.push({event:event.slice(2),code});return ` data-handler-${event.slice(2)}="${id}"`;});
+html=html.replace(/<script>([\s\S]*?)<\/script>/g,(_,script)=>{scripts.push(script);return '';});
+const script=scripts.join('\n')+`\n(function(){const handlers=[${bindings.map(b=>`function(event){${b.code}}`).join(',')}];for(const type of ['click','change','input'])document.addEventListener(type,function(event){const el=event.target.closest('[data-handler-'+type+']');if(!el)return;const index=Number(el.getAttribute('data-handler-'+type));if(Number.isInteger(index)&&handlers[index])handlers[index].call(el,event);});})();`;
+const hash=crypto.createHash('sha256').update(script).digest('base64');
+html=html.replace('</body>',()=>`<script>${script}</script></body>`);
+await fs.writeFile('dist/legacy/dashboard.html',html);
+await build({entryPoints:['src/worker.js'],outfile:'dist/legacy/managedatacenter.mjs',bundle:true,format:'esm',platform:'browser',target:'es2022',legalComments:'none',plugins:[{name:'legacy-dashboard',setup(b){b.onResolve({filter:/dashboard\.generated\.js$/},()=>({path:'legacy',namespace:'dashboard'}));b.onLoad({filter:/.*/,namespace:'dashboard'},()=>({contents:`export const SCRIPT_HASH=${JSON.stringify(hash)};export default ${JSON.stringify(html)};`,loader:'js'}));}}]});
+console.log('DEPRECATED legacy build only; canonical dist/deploy is unchanged.');

@@ -1,0 +1,46 @@
+{
+  "name": "madar",
+  "version": "1.0.0-rc.5",
+  "private": true,
+  "license": "Apache-2.0",
+  "type": "module",
+  "engines": {
+    "node": ">=22.19.0"
+  },
+  "scripts": {
+    "setup": "node scripts/setup.mjs",
+    "source:index": "python scripts/source-zip.py --check-index",
+    "source:zip": "python scripts/source-zip.py",
+    "doctor": "node scripts/doctor.mjs",
+    "demo": "npm run build && node ../ui-prototype/connected-preview.mjs --demo",
+    "build": "node build.mjs",
+    "typecheck": "tsc --noEmit && tsc -p tsconfig.ui.json",
+    "build:legacy": "node build-legacy.mjs",
+    "pretest": "npm run build",
+    "test": "node --import ./test/block-external-fetch.mjs --test test/*.test.mjs",
+    "test:browser": "node ../ui-prototype/run-browser-tests.mjs",
+    "test:a11y": "node scripts/accessibility.mjs",
+    "test:matrix": "node ../ui-prototype/panel-matrix-test.mjs",
+    "test:client": "node --test ../ui-prototype/*.test.mjs",
+    "preview:local": "node ../ui-prototype/connected-preview.mjs",
+    "test:kv-recovery": "node test/kv-recovery.mjs",
+    "test:runtime": "node test/runtime.mjs",
+    "dev": "wrangler dev --local",
+    "check": "npm run build && npm run typecheck && npm test && npm run test:client",
+    "deploy": "node scripts/deploy.mjs",
+    "verify:release": "node scripts/verify-release.mjs",
+    "package:release": "node scripts/package-release.mjs",
+    "verify:package": "node scripts/rebuild-package.mjs",
+    "release": "npm run verify:release && npm run package:release"
+  },
+  "devDependencies": {
+    "@cloudflare/workers-types": "5.20261217.1",
+    "axe-core": "4.14.1",
+    "esbuild": "^0.25.0",
+    "miniflare": "5.20261217.1",
+    "playwright": "1.64.0",
+    "tailwindcss": "^3.4.17",
+    "typescript": "^5.9.3",
+    "wrangler": "4.176.2"
+  }
+}

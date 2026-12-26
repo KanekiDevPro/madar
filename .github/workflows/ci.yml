@@ -1,0 +1,89 @@
+name: Release Gate & Package Rebuild
+
+on:
+  push:
+    branches: ['**']
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  CI: 'true'
+  BROWSER_CHANNEL: ''
+  MADAR_PREVIEW_ORIGIN: 'http://127.0.0.1:18744'
+  MADAR_REBUILD_ORIGIN: 'http://127.0.0.1:18747'
+
+jobs:
+  verify-and-rebuild:
+    name: Build, Verify & Clean Rebuild (Local Fixtures Only)
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Setup Node.js 22
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: '22.24.0'
+          package-manager-cache: false
+
+      - name: Setup Python
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: '3.12'
+
+      - name: Frozen install (npm ci)
+        working-directory: release
+        run: |
+          npm run doctor
+          npm audit --package-lock-only --include=dev --include=optional --audit-level=high
+          npm ci --no-audit --no-fund
+          npm run doctor -- --installed
+          npm audit signatures
+
+      - name: Install Chromium, Firefox and WebKit for browser verification
+        working-directory: release
+        run: npx --no-install playwright install --with-deps chromium firefox webkit
+
+      - name: Run full release verification & build release package
+        working-directory: release
+        run: npm run release
+
+      - name: Rehearse rollout and preview publication metadata with local fixtures
+        working-directory: release
+        run: node --test test/staged-release.test.mjs test/github-readiness.test.mjs
+
+      - name: Verify the connected panel in all three browser engines
+        working-directory: release
+        env:
+          MADAR_MATRIX_FLEET_SIZE: '500'
+        run: npm run test:matrix -- --html dist/dashboard.html
+
+      - name: Check accessibility in both languages at desktop and mobile widths
+        working-directory: release
+        run: npm run test:a11y
+
+      - name: Restore an isolated KV export across local runtime restarts
+        working-directory: release
+        run: npm run test:kv-recovery
+
+      - name: Verify clean ZIP extraction, frozen install & byte-identical Worker rebuild
+        working-directory: release
+        run: npm run verify:package
+
+      - name: Verify public source allowlist and build local archive
+        working-directory: release
+        run: |
+          npm run setup -- --installed
+          python test/public-source.py
+          npm run source:index
+          npm run source:zip

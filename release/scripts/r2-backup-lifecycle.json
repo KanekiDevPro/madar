@@ -1,0 +1,10 @@
+{
+  "rules": [
+    {
+      "id": "madar-abort-incomplete-backup-uploads",
+      "enabled": true,
+      "conditions": {"prefix": "madar/control-plane/"},
+      "abortMultipartUploadsTransition": {"condition": {"type": "Age", "maxAge": 604800}}
+    }
+  ]
+}

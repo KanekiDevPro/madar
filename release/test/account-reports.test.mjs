@@ -1,0 +1,31 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import worker,{__testHooks as hooks} from '../src/worker.js';
+import {environment,context,request,provider,mockNetwork} from './helpers.mjs';
+
+test('account reports preserve measured zero, isolate owners and send one daily summary',async()=>{
+ const env=environment();
+ await env.KV.put('providers_123',JSON.stringify([provider]));
+ const first=(await hooks.mintSession('123',env)).token;
+ const other=(await hooks.mintSession('456',env)).token;
+ const api=(path,body,key=first)=>worker.fetch(request(path,body,key),env,context);
+ const settings={providerId:provider.id,frequency:'daily',routine:false};
+ assert.equal((await api('/api/account-reports/settings',settings,other)).status,404);
+ assert.equal((await api('/api/account-reports/settings',settings,'viewer')).status,403);
+ assert.equal((await api('/api/account-reports/settings',settings)).status,200);
+ const time=Date.now();
+ await hooks.recordAccountObservation('123',provider.id,{at:time,mtdUsage:0,currency:'USD',periodKind:'uninvoiced',periodStart:'2026-12-01',transferUsedGb:0,transferQuotaGb:100},env);
+ await hooks.recordAccountObservation('123',provider.id,{at:time-1000,mtdUsage:5,currency:'USD'},env);
+ await hooks.recordAccountObservation('123',provider.id,{at:time+1,mtdUsage:null,transferUsedGb:null},env);
+ const report=await (await api('/api/account-reports')).json();
+ assert.equal(report.accounts[0].points.length,1);
+ assert.equal(report.accounts[0].points[0].cost.value,0);
+ assert.equal(report.accounts[0].points[0].transfer.used,0);
+ assert.equal(report.accounts[0].routine,false);
+ assert.deepEqual((await (await api('/api/account-reports',null,other)).json()).accounts,[]);
+ const calls=mockNetwork(()=>Response.json({ok:true,result:{message_id:1}}));
+ await hooks.runAccountReports(env);
+ await hooks.runAccountReports(env);
+ assert.equal(calls.filter(call=>call.url.endsWith('/sendMessage')).length,1);
+ assert.match(JSON.parse(calls[0].body).text, /0\.00 USD/);
+});

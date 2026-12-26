@@ -1,0 +1,80 @@
+# Changelog
+
+## v1.0.0-rc.5 · release candidate
+
+- Verify the staged file list, modes and contents before packaging a public checkout.
+- Build the panel before npm test and catch impossible numeric schedule fields during setup.
+- Translate additional review errors, keep keyboard focus during installation and report the pending browser prompt.
+- Exercise both themes in each language, revoked sessions, reissued grants and a local KV round trip across a restart.
+- Include a private reporting contact in [SECURITY.md](SECURITY.md) and direct sensitive reports away from public forms.
+
+## v1.0.0-rc.4 · local candidate · unpublished
+
+- Use the selected region's price in Telegram receipts as well as confirmations. Add bilingual warnings and keep IP updates in the original language.
+- Improve English panel feedback, signed-out installation guidance, offline recovery and keyboard checks.
+- Skip catalog requests for rows missing plan IDs. Check simultaneous account reads with overlapping IDs and a denied account.
+- Rehearse advancement and recovery with stage-specific observations. Preview labels and validate badge inputs entirely offline.
+
+## v1.0.0-rc.3 · local candidate · unpublished
+
+- Add actionable setup guidance, a configuration reference, upgrade safeguards and a fail-closed code-only rollout planner.
+- Translate additional panel failures and Telegram creation confirmations. Keep regional prices, role checks and callback identities intact.
+- Pin the CI actions, check registry signatures and include a release checklist for source verification.
+
+## v1.0.0-rc.2 · local candidate · unpublished
+
+- Restrict the production entry point to the Worker and ControlPlane. Import test helpers only from source.
+- Validate one explicit Durable Object lifecycle. Preserve the recorded storage backend and migration history. Prefer a version override when no version URL was advertised.
+
+## v1.0.0-rc.1 · local candidate · unpublished
+
+- Use the stored language of each operator for request decisions and referrals. Keep free-form notes intact and use Persian when a preference is missing or unreadable.
+- Allow active delegated users to choose English or Persian with `/language` in private chats without enabling administrator controls. Localize account lists and request feedback.
+- Cover mixed languages, revoked access, escaped notes, preference storage failures and duplicate decisions in offline Telegram tests.
+
+## v1.0.0-beta.4 · local candidate · unpublished
+
+- Require Node.js 22.19.0 or later to match the pinned development tools. Check the boundary in the setup tests.
+- Center non-interactive status messages so saving a budget leaves navigation available.
+- Translate Telegram update states in the English activity panel, including loading, errors and stale data.
+- Localize the admin request queue, grant responses and review actions. Check that revoked operators cannot use an earlier approval.
+- Allow minor edge rendering differences when comparing the reopened login dialog. The browser check still rejects changes to image dimensions and visible shifts.
+
+## v1.0.0-beta.3 · local candidate · unpublished
+
+- Update Wrangler and Miniflare to move development tooling to ws 8.23.1. Add a registry audit and a comparison of tracked files with the source allowlist in CI.
+- Stop token prompts when temporary state cannot be saved. Give cleanup guidance when Telegram cannot delete a token, including failed validation. Omit raw KV exception messages from the shared storage helpers.
+- Extend the offline configuration check for private variables, calendar dates and malformed migrations.
+- Restore keyboard access to scrollable history tables. Derive accessible button names from their visible labels. Add a bilingual axe-core demo check.
+- Localize snapshot controls and additional server setup prompts. Preserve server IDs, action references and routes.
+- Add a recovery and independent review checklist and a blank feedback sheet. Real account checks, a live deployment and publication are outside this candidate.
+
+## v1.0.0-beta.2 · local candidate · unpublished
+
+- Check package metadata, local prerequisites and an optional private deployment configuration with `npm run setup`. Run the local configuration check before deployment.
+- Add role-specific first-account instructions, a three-step guide, glossary and installed version in panel settings. Show the same version in Telegram `/about` and add bilingual warning review guidance.
+- Test both help menus, failed credential-message cleanup, stale search buttons, cancellation, card geometry, dialog reopening and compact first visits with simulated accounts.
+- Add a reviewed source list, deterministic ZIP command, a bilingual setup guide, refreshed screenshots and a local walkthrough recording.
+- No automatic deployment, account migration, new cloud provider or remote archive activation.
+
+## v1.0.0-beta.1 · local candidate · unpublished
+
+- Require an explicit negative revocation check before accepting a signed session.
+- Save comparison limits only on request, with currency and role isolation, revision checks and a clear option. Display resets also remove saved limits.
+- Split previously merged map markers. Add coverage for secondary regions and ignore malformed Linode image IDs.
+- Extend the English interface, alerts, Telegram command guidance and inline navigation. Escape dynamic password content separately from Telegram formatting.
+- Cover command and account navigation, role boundaries, comparison preferences and translated prompts with local fixtures.
+
+### Earlier local changes after 173
+
+- Standardized Latin digits in both panel languages, including Persian calendar dates and the budget ring. Search still accepts Persian and Arabic numerals.
+- Separated overview status into metric cards. Extended English messages for the reports, operational warnings and private Telegram health and receipt checks.
+- Added Apache-2.0 and packaged notices.
+
+- Added a responsive navigation rail, a light and dark workspace, and updated card, table and dialog styling.
+- Added an approximate region map, observed traffic ranking and an optional spending comparison. The comparison never sets a provider or Telegram budget.
+- Added an English interface preview and Persian default, a guided introduction, local preflight checks and a six-server loopback demo.
+- Added private Telegram language preferences, first-account guidance, help, about and redacted diagnostics.
+- Added a local contributor guide, a security reporting process and a private usability checklist.
+
+These changes do not enable an R2 archive or migrate AWS identities. No deployment or hosted release is implied.

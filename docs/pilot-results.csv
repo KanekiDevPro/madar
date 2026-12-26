@@ -1,0 +1,7 @@
+candidate_sha256,language,platform,browser,assistive_technology,task,outcome,seconds,errors,ease_1_to_5,confusing_label,suggestion
+,,,,,sign-in,,,,,,
+,,,,,find-server,,,,,,
+,,,,,set-and-clear-comparison,,,,,,
+,,,,,switch-language,,,,,,
+,,,,,review-activity,,,,,,
+,,,,,sign-out,,,,,,

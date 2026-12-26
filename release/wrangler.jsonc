@@ -1,0 +1,12 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "__FILL_NAME__",
+  "main": "dist/deploy/worker.mjs",
+  "compatibility_date": "2026-10-01",
+  "durable_objects": {
+    "bindings": [{ "name": "CONTROL_PLANE", "class_name": "ControlPlane" }]
+  },
+  "migrations": [{ "tag": "__FILL_NEXT_MIGRATION_TAG__", "new_sqlite_classes": ["ControlPlane"] }],
+  "kv_namespaces": [{ "binding": "KV", "id": "__FILL_KV_ID__" }],
+  "triggers": { "crons": ["__FILL_CRON__"] }
+}

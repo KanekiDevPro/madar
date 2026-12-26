@@ -1,0 +1,5 @@
+# Keep the verified source byte-for-byte on Windows and Linux
+* -text
+*.woff2 binary
+*.png binary
+*.jpg binary
