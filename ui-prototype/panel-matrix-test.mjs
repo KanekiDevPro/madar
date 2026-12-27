@@ -535,7 +535,9 @@ async function runEngine(engine) {
   }
 }
 
-const results = await Promise.all(engines.map(runEngine));
+// Avoid competing for the same CI CPUs during the first layout of three cold engines.
+const results = [];
+for (const engine of engines) results.push(await runEngine(engine));
 const cases = results.flatMap(result => result.cases);
 const passed = cases.filter(result => result.status === 'passed').length;
 console.log(JSON.stringify({ artifact, scriptHash, passed, failed: cases.length - passed, results }, null, 2));

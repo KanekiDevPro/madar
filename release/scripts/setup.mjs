@@ -8,9 +8,21 @@ import {MADAR_VERSION} from '../src/version.js';
 const read=file=>JSON.parse(readFileSync(file,'utf8').replace(/^\uFEFF/,''));
 export function verifyLock(lock){
   const entries=Object.entries(lock?.packages??{}).filter(([name])=>name);
+  const registryArchive=dep=>!!dep?.version && !dep.link && !dep.inBundle &&
+    /^sha512-[A-Za-z0-9+/]{86}==$/.test(dep.integrity) &&
+    /^https:\/\/registry\.npmjs\.org\/[^?#\\\s]+\.tgz$/.test(dep.resolved);
+  function verifiedEntry([path,dep]){
+    if(dep?.inBundle!==true)return registryArchive(dep);
+    // npm ships these files inside the parent's tarball, without a separate URL or digest.
+    if(!dep.version || dep.link || Object.hasOwn(dep,'resolved') || Object.hasOwn(dep,'integrity'))return false;
+    const [owner,name,...nested]=path.split('/node_modules/');
+    if(!name || nested.length || !/^(?:@[\w.-]+\/)?[\w-][\w.-]*$/.test(name))return false;
+    const parent=lock.packages[owner];
+    return registryArchive(parent) && Array.isArray(parent.bundleDependencies) &&
+      parent.bundleDependencies.includes(name) && Object.hasOwn(parent.dependencies??{},name);
+  }
   return lock?.version===MADAR_VERSION && lock.packages?.['']?.version===MADAR_VERSION &&
-    entries.length>0 && entries.every(([,dep])=>dep.version&&/^sha512-[A-Za-z0-9+/]{86}==$/.test(dep.integrity)&&
-      /^https:\/\/registry\.npmjs\.org\/[^?#\\\s]+\.tgz$/.test(dep.resolved));
+    entries.length>0 && entries.every(verifiedEntry);
 }
 function privateVariable(value){
   if(!value || typeof value!=='object')return false;
