@@ -233,13 +233,19 @@ async function firstVisit(page,fixture,width){
   // A 1280x720 viewport at 200% provides 640x360 CSS pixels.
   await page.setViewportSize({width,height:360});
   await page.goto(origin);
-  await loginButton(page).click();
-  await page.evaluate(()=>document.fonts.ready);
+  // Cold WebKit can still be laying out the RTL page when the button first appears.
+  const openLogin=async()=>{
+    await loginButton(page).click({timeout:15000});
+    await authDialog(page).waitFor({state:'visible'});
+    await page.evaluate(async()=>{await document.fonts.ready;});
+  };
+  await openLogin();
   await checkLayout(page,'compact login');
   const capture=()=>authDialog(page).screenshot({animations:'disabled',caret:'hide'});
   const baseline=await capture();
   await page.keyboard.press('Escape');
-  await loginButton(page).click();
+  await authDialog(page).waitFor({state:'hidden'});
+  await openLogin();
   const replay=await capture();
   assert(await sameDialog(page,baseline,replay),'login dialog changed after reopen');
   await signIn(page,credentials[width===640?'admin':'viewer'],{empty:true});
@@ -529,7 +535,9 @@ async function runEngine(engine) {
   }
 }
 
-const results = await Promise.all(engines.map(runEngine));
+// Avoid competing for the same CI CPUs during the first layout of three cold engines.
+const results = [];
+for (const engine of engines) results.push(await runEngine(engine));
 const cases = results.flatMap(result => result.cases);
 const passed = cases.filter(result => result.status === 'passed').length;
 console.log(JSON.stringify({ artifact, scriptHash, passed, failed: cases.length - passed, results }, null, 2));
