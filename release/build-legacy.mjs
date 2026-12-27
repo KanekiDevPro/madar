@@ -1,10 +1,14 @@
 import fs from 'node:fs/promises';
 import {build} from 'esbuild';
 import {execFileSync} from 'node:child_process';
+import {fileURLToPath} from 'node:url';
 import crypto from 'node:crypto';
 await fs.mkdir('dist/legacy',{recursive:true});
 let html=(await fs.readFile('src/dashboard.html','utf8')).replace(/\r\n?/g,'\n');
-execFileSync(process.execPath,['node_modules/tailwindcss/lib/cli.js','-i','src/tailwind.css','-o','dist/legacy/dashboard.css','--minify'],{stdio:'inherit'});
+const cliManifest=new URL('./node_modules/@tailwindcss/cli/package.json',import.meta.url);
+const {bin}=JSON.parse(await fs.readFile(cliManifest,'utf8'));
+const cli=fileURLToPath(new URL(bin.tailwindcss,cliManifest));
+execFileSync(process.execPath,[cli,'-i','src/tailwind.css','-o','dist/legacy/dashboard.css','--minify'],{stdio:'inherit'});
 html=html.replace('<script src="https://cdn.tailwindcss.com"></script>',`<style>${await fs.readFile('dist/legacy/dashboard.css','utf8')}</style>`).replace(/<link[^>]*href="https:\/\/fonts\.[^>]*>/g,'');
 const scripts=[],bindings=[];
 html=html.replace(/\s(onclick|onchange|oninput)="([^"]*)"/g,(_,event,code)=>{const id=bindings.length;bindings.push({event:event.slice(2),code});return ` data-handler-${event.slice(2)}="${id}"`;});

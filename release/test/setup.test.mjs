@@ -28,6 +28,29 @@ test('lock metadata matches app and detects unpinned or non-registry dependencie
  }
 });
 
+test('bundled modules must come from their declared, integrity-checked npm archive',()=>{
+ const archive='node_modules/@tailwindcss/oxide-wasm32-wasi';
+ const path=archive+'/node_modules/tslib';
+ assert.equal(lock.packages[path]?.inBundle,true);
+ assert.equal(verifyLock(lock),true);
+ for(const tamper of [
+   p=>delete p[archive],
+   p=>p[archive].integrity='',
+   p=>p[archive].resolved='file:local',
+   p=>p[archive].bundleDependencies=[],
+   p=>delete p[archive].dependencies.tslib,
+   p=>p[path].resolved='https://example.invalid/fake.tgz',
+   p=>p[path].integrity='',
+   p=>p[path].link=true,
+   p=>p[path].version='',
+   p=>p['node_modules/playwright']={version:'1.0.0',inBundle:true},
+ ]){
+   const copy=structuredClone(lock);
+   tamper(copy.packages);
+   assert.equal(verifyLock(copy),false,String(tamper));
+ }
+});
+
 test('preflight rejects malformed bindings, nested private variables and duplicate control migrations',()=>{
   for(const patch of [
     {vars:{services:[{AWS_ACCESS_KEY_ID:'canary'}]}},{vars:{api_key:'canary'}},
