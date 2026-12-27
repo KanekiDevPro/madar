@@ -53,6 +53,43 @@ async function setup({ power, instanceType, receiptSteps, plannedSteps, state, r
 
 const doneRec = (actor, id = 'wf-resume-1') => structuredClone(actor.data.get('operation:' + id));
 
+for (const mode of ['create', 'replace']) test('restore in ' + mode + ' mode never schedules a resize', async () => {
+  const { e, actions, actor } = await setup({
+    power: 'stopped', instanceType: 't3.large', state: 'unknown', effect: false,
+    receiptSteps: [{ action: 'StopInstances', state: 'accepted' }, { action: 'ModifyInstanceAttribute', state: 'unknown' }],
+    plannedSteps: ['stop', 'resize', 'start'],
+  });
+  const post = async body => (await actor.fetch('https://control/', {
+    method: 'POST', body: JSON.stringify({ userId: '123', resource: SID, ...body }),
+  })).json();
+  const saved = doneRec(actor), key = 'operation:' + saved.id;
+  saved.reconciliation = { checkedAt: '2020-01-01T00:00:00Z', outcome: 'succeeded', evidence: { kind: 'aws-instance' } };
+  const previous = mode === 'create' ? undefined : { ...saved, state: 'failed', reviewed: true };
+  if (previous) actor.data.set(key, previous);
+  else actor.data.delete(key);
+  const restore = { op: 'restore', entries: [[key, saved]], mode };
+  assert.equal((await post(restore)).created, 1);
+  assert.deepEqual(doneRec(actor), previous);
+  assert.equal((await post({ ...restore, apply: true })).created, 1);
+  await h.resumeWorkflows(e);
+  assert.deepEqual(actions, [], 'an imported receipt must not initiate any provider call');
+  assert.equal(doneRec(actor).reviewed, false);
+  assert.equal((await post({ op: 'acquire' })).reason, 'uncertain');
+  const stale = await post({ op: 'reconcile', id: saved.id, resume: true, outcome: 'succeeded' });
+  assert.equal(stale.ok, false, 'a resume begun before restore cannot release the hold');
+  assert.equal((await post({ op: 'acquire' })).reason, 'uncertain');
+  const exported = await post({ op: 'backup', prefix: 'operation:' });
+  assert.deepEqual(exported.entries, [[key, saved]], 'the local hold does not change the portable receipt');
+  const overwrite = await post({ op: 'restore', entries: [[key, { ...saved, reviewed: true }]], mode: 'replace', apply: true });
+  assert.deepEqual(overwrite.conflicts, [key], 'another restore cannot clear a pending warning');
+  const ack = { op: 'ack', operationId: saved.id, providerId: saved.providerId, requireReconciled: true };
+  assert.equal((await post(ack)).reason, 'reconciliation-required', 'imported evidence cannot authorize acknowledgement');
+  assert.equal((await post({ op: 'reconcile', id: saved.id, outcome: 'succeeded', evidence: { kind: 'aws-instance' } })).ok, true);
+  assert.equal((await post(ack)).ok, true);
+  await h.resumeWorkflows(e);
+  assert.deepEqual(actions, [], 'acknowledging does not dispatch a command');
+});
+
 test('resume continues a verified interrupted workflow to completion', async () => {
   // Interrupted mid-resize: the provider has the new type (the mutation did
   // land) but the reply was lost — a classic unknown with direct evidence.

@@ -3672,7 +3672,7 @@ async function resumeWorkflows(env) {
       if (!list.ok || !Array.isArray(list.operations)) continue;
       for (const rec of list.operations) {
         if (!hasTime(env, 2000)) return;
-        if (rec.workflow !== 'resize' || !Array.isArray(rec.plannedSteps) || rec.reviewed) continue;
+        if (rec.workflow !== 'resize' || !Array.isArray(rec.plannedSteps) || rec.reviewed || rec.restoredWorkflow) continue;
         if (['succeeded', 'failed'].includes(rec.state)) continue;
         try { await resumeOneWorkflow(userId, p, rec, eP); } catch (e) { console.error('workflow resume error:', String((e && e.message) || e).slice(0, 120)); }
       }
@@ -5072,7 +5072,7 @@ async function processUpdateInner(update, baseEnv, execCtx, whOrigin) {
             await clearState(userId, env);
             return sendTelegramMessage(chatId, (en?`⚠️ Temporary storage failed. Start again in Accounts.`:"⚠️ ذخیره‌سازی موقت ناموفق بود؛ از «🌐 مدیریت دیتاسنترها» دوباره شروع کنید.") + warn, env, [[{ text: en?"🔙 Back":"🔙 بازگشت", callback_data: "manage_dcs" }]]);
           }
-          return sendTelegramMessage(chatId, (en?`🔑 Send your <b>Secret Access Key</b> in this private chat. Delete your message if still visible. Saved keys are encrypted in KV.${rotateCarry.mode ? '\nThe existing key stays in place until verification.' : ''}${warn}`:`🔑 <b>Secret Access Key</b> را ارسال کنید.\n\n🔒 پیام بعدی پس از خواندن حذف می‌شود؛ کلید فقط به‌صورت رمزنگاری‌شده (AES-GCM) در KV ذخیره می‌گردد.${rotateCarry.mode ? '\n\n♻️ کلید قبلی فقط پس از تأیید کلید جدید جایگزین می‌شود.' : ''}${warn}`), env, [[{ text: en?"❌ Cancel":"❌ انصراف", callback_data: "aws_cancel" }]]);
+          return sendTelegramMessage(chatId, (en?`🔑 Send your <b>Secret Access Key</b> in this private chat. Delete your message if still visible. Saved keys are encrypted in KV.${rotateCarry.mode ? '\nThe existing key stays in place until verification.' : ''}${warn}`:`🔑 <b>Secret Access Key</b> را ارسال کنید.\n\n🔒 ربات برای حذف پیام تلاش می‌کند. اگر پیام ماند، خودتان آن را پاک کنید. کلید فقط به‌صورت رمزنگاری‌شده (AES-GCM) در KV ذخیره می‌گردد.${rotateCarry.mode ? '\n\n♻️ کلید قبلی فقط پس از تأیید کلید جدید جایگزین می‌شود.' : ''}${warn}`), env, [[{ text: en?"❌ Cancel":"❌ انصراف", callback_data: "aws_cancel" }]]);
         }
         const secret = text.trim();
         const keyId = String(state.awsKeyId || '');
@@ -5386,13 +5386,13 @@ async function processUpdateInner(update, baseEnv, execCtx, whOrigin) {
         return editTelegramMessage(chatId,messageId,en?'⚠️ Could not start setup. Do not send a token. Try again from Accounts.':'⚠️ راه‌اندازی شروع نشد. توکن نفرستید. از مدیریت حساب‌ها دوباره تلاش کنید.',env,
           [[{text:en?'🔙 Accounts':'🔙 حساب‌ها',callback_data:'manage_dcs'}]]);
       }
-      await editTelegramMessage(chatId, messageId, (en?`🔧 Send your ${type==="do"?"DigitalOcean":"Linode"} API token now.\n\n🔒 The bot will attempt to delete the token message. Delete it yourself if it remains visible. Use /cancel to stop.`:`${en ? "🔧 Send your " : "🔧 لطفاً توکن API "}${type.toUpperCase()}${en ? " API token.\n\n🔒 The bot will try to delete your token message after reading it." : " خود را ارسال کنید:\n\n🔒 پیام توکن بعد از خواندن، خودکار حذف می‌شود."}`), env, [[{ text: (en?"❌ Cancel":"❌ انصراف"), callback_data: "manage_dcs" }]]);
+      await editTelegramMessage(chatId, messageId, (en?`🔧 Send your ${type==="do"?"DigitalOcean":"Linode"} API token now.\n\n🔒 The bot will attempt to delete the token message. Delete it yourself if it remains visible. Use /cancel to stop.`:`${en ? "🔧 Send your " : "🔧 لطفاً توکن API "}${type.toUpperCase()}${en ? " API token.\n\n🔒 The bot will try to delete your token message after reading it." : " خود را ارسال کنید:\n\n🔒 ربات برای حذف پیام تلاش می‌کند. اگر پیام ماند، خودتان آن را پاک کنید."}`), env, [[{ text: (en?"❌ Cancel":"❌ انصراف"), callback_data: "manage_dcs" }]]);
     }
     else if (tag === "aws_newdc") {
       const region = parts[1];
       if (!isValidAwsRegion(region)) return editTelegramMessage(chatId, messageId, (en ? "❌ Invalid region." : "❌ ریجن نامعتبر است."), env, [[{ text: (en ? "🔙 Back" : "🔙 بازگشت"), callback_data: "manage_dcs" }]]);
       if (!(await setState(userId, { k: 'aws_keys', stage: 'id', region }, env))) return editTelegramMessage(chatId, messageId, (en?`⚠️ Temporary storage failed. Try again.`:"⚠️ ذخیره‌سازی موقت ناموفق بود؛ دوباره تلاش کنید."), env, [[{ text: en?"🔙 Back":"🔙 بازگشت", callback_data: "manage_dcs" }]]);
-      return editTelegramMessage(chatId, messageId, en?`🔑 <b>AWS · ${awsRegionName(region)}</b>\n\nSend your <b>Access Key ID</b> (e.g. <code>AKIA…</code>). Delete the message if it remains visible.`:`${en ? "🔑 <b>AWS credentials — " : "🔑 <b>کلیدهای AWS — "}${awsRegionName(region)}${en ? "</b>\n\nSend your <b>Access Key ID</b> (e.g. <code>AKIA…</code>).\n\n🔒 The bot will try to delete your next message." : "</b>\n\n<b>Access Key ID</b> را ارسال کنید (نمونه: <code>AKIA…</code>).\n\n🔒 پیام بعدی پس از خواندن حذف می‌شود."}`, env, [[{ text: (en?"❌ Cancel":"❌ انصراف"), callback_data: "aws_cancel" }]]);
+      return editTelegramMessage(chatId, messageId, en?`🔑 <b>AWS · ${awsRegionName(region)}</b>\n\nSend your <b>Access Key ID</b> (e.g. <code>AKIA…</code>). Delete the message if it remains visible.`:`${en ? "🔑 <b>AWS credentials — " : "🔑 <b>کلیدهای AWS — "}${awsRegionName(region)}${en ? "</b>\n\nSend your <b>Access Key ID</b> (e.g. <code>AKIA…</code>).\n\n🔒 The bot will try to delete your next message." : "</b>\n\n<b>Access Key ID</b> را ارسال کنید (نمونه: <code>AKIA…</code>).\n\n🔒 ربات برای حذف پیام تلاش می‌کند. اگر پیام ماند، خودتان آن را پاک کنید."}`, env, [[{ text: (en?"❌ Cancel":"❌ انصراف"), callback_data: "aws_cancel" }]]);
     }
     else if (tag === "aws_rot") {
       const rotTargetId = parts[1] || '';
@@ -5402,7 +5402,7 @@ async function processUpdateInner(update, baseEnv, execCtx, whOrigin) {
       if (!(await setState(userId, { k: 'aws_keys', stage: 'id', mode: 'rotate', providerId: rotTarget.id, region: rotTarget.region }, env))) {
         return editTelegramMessage(chatId, messageId, (en?`⚠️ Temporary storage failed. Try again.`:"⚠️ ذخیره‌سازی موقت ناموفق بود؛ دوباره تلاش کنید."), env, [[{ text: en?"🔙 Back":"🔙 بازگشت", callback_data: "manage_dcs" }]]);
       }
-      return editTelegramMessage(chatId, messageId, (en?`🔑 <b>Rotate AWS credentials · ${escapeHtml(rotTarget.name)}</b>\nCurrent ID: <code>${escapeHtml(maskAwsKeyId(rotTarget.awsKeyId))}</code>\nRegion: ${awsRegionName(rotTarget.region)}\nSend the new Access Key ID. Existing credentials stay in place until verification. Delete your message if still visible.`:`${en ? "🔑 <b>Rotate AWS keys — " : "🔑 <b>چرخش کلید AWS — "}${escapeHtml(rotTarget.name)}${en ? "</b>\n\n🔑 Current key · <code>" : "</b>\n\n🔑 کلید فعلی: <code>"}${escapeHtml(maskAwsKeyId(rotTarget.awsKeyId))}${en ? "</code>\n🌍 Region · " : "</code>\n🌍 ریجن: "}${awsRegionName(rotTarget.region)}${en ? "\n\nSend the new <b>Access Key ID</b> (e.g. <code>AKIA…</code>).\n\n🔒 The current key stays active until verification. The bot will try to delete your message." : "\n\n<b>Access Key ID جدید</b> را ارسال کنید (نمونه: <code>AKIA…</code>).\n\n🔒 کلید قبلی تا تأیید کلید جدید سر جایش می‌ماند؛ پیام شما هم بعد از خواندن حذف می‌شود."}`), env, [[{ text: en?"❌ Cancel":"❌ انصراف", callback_data: "aws_cancel" }]]);
+      return editTelegramMessage(chatId, messageId, (en?`🔑 <b>Rotate AWS credentials · ${escapeHtml(rotTarget.name)}</b>\nCurrent ID: <code>${escapeHtml(maskAwsKeyId(rotTarget.awsKeyId))}</code>\nRegion: ${awsRegionName(rotTarget.region)}\nSend the new Access Key ID. Existing credentials stay in place until verification. Delete your message if still visible.`:`${en ? "🔑 <b>Rotate AWS keys — " : "🔑 <b>چرخش کلید AWS — "}${escapeHtml(rotTarget.name)}${en ? "</b>\n\n🔑 Current key · <code>" : "</b>\n\n🔑 کلید فعلی: <code>"}${escapeHtml(maskAwsKeyId(rotTarget.awsKeyId))}${en ? "</code>\n🌍 Region · " : "</code>\n🌍 ریجن: "}${awsRegionName(rotTarget.region)}${en ? "\n\nSend the new <b>Access Key ID</b> (e.g. <code>AKIA…</code>).\n\n🔒 The current key stays active until verification. The bot will try to delete your message." : "\n\n<b>Access Key ID جدید</b> را ارسال کنید (نمونه: <code>AKIA…</code>).\n\n🔒 کلید قبلی تا تأیید کلید جدید سر جایش می‌ماند؛ ربات برای حذف پیام تلاش می‌کند. اگر پیام ماند، خودتان آن را پاک کنید."}`), env, [[{ text: en?"❌ Cancel":"❌ انصراف", callback_data: "aws_cancel" }]]);
     }
     else if (tag === "aws_cancel") {
       await clearState(userId, env);
@@ -6224,7 +6224,7 @@ async function processUpdateInner(update, baseEnv, execCtx, whOrigin) {
       if (parts[1] === 'ask') {
         const ok = await saveWiz(userId, { ...wiz, stage: 'pwd', st, pwd: undefined }, env);
         if (!ok) return editTelegramMessage(chatId, messageId, (en ? "❌ Could not save the prompt. Do not send a password. Try again later." : "❌ ذخیره‌سازی KV ناموفق بود؛ برای امنیت، رمز دریافت نمی‌شود. دوباره تلاش کنید."), env, [[{ text: (en ? "🔙 Menu" : "🔙 منو"), callback_data: "main_menu" }]]);
-        await editTelegramMessage(chatId, messageId, `${en ? "🔒 Send a password (" : "🔒 رمز عبور را ارسال کنید ("}${PASS_MIN}${en ? " to " : " تا "}${PASS_MAX}${en ? " characters, at least one letter and one digit).\n\n🔒 The bot will try to delete the message after reading it." : " کاراکتر، حداقل یک حرف و یک عدد):\n\n🔒 پیام رمز بعد از خواندن، خودکار حذف می‌شود."}`, env, [[{ text: (en ? "❌ Cancel" : "❌ لغو"), callback_data: "wx" }]]);
+        await editTelegramMessage(chatId, messageId, `${en ? "🔒 Send a password (" : "🔒 رمز عبور را ارسال کنید ("}${PASS_MIN}${en ? " to " : " تا "}${PASS_MAX}${en ? " characters, at least one letter and one digit).\n\n🔒 The bot will try to delete the message after reading it. Delete it yourself if still visible." : " کاراکتر، حداقل یک حرف و یک عدد):\n\n🔒 ربات برای حذف پیام تلاش می‌کند. اگر پیام ماند، خودتان آن را پاک کنید."}`, env, [[{ text: (en ? "❌ Cancel" : "❌ لغو"), callback_data: "wx" }]]);
       } else if (parts[1] === 'skip') {
         const baseSt = { ...st };
         // Fresh selection has no batch count yet.

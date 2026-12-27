@@ -23,6 +23,12 @@ Sign-out removes local access immediately. Wait for confirmation before assuming
 
 A static viewer password can expose information across the admin's accounts. Use individual Telegram grants for narrower visibility. Identical static passwords resolve to viewer. Keep them distinct or leave them unset.
 
+All administrators must trust one another. The shared control-plane backup spans administrators and can contain audit data and session revocations. Use separate installations for independent tenants. Keep exports private.
+
+Restore cannot shorten a recorded session revocation or overwrite a pending warning. Restored resize receipts never start a workflow. Check the provider again before acknowledging a warning. If work remains, review the current state and submit a new request.
+
+When sending a credential in a private bot chat, check that your message disappears. If the prompt expires or Telegram refuses deletion, delete the message yourself.
+
 ## Installation checklist
 
 1. Establish ownership of a dedicated HTTPS origin, Worker, KV namespace, SQLite Durable Object and Telegram bot. Review [the template](../release/wrangler.jsonc) and [deployment gate](../release/scripts/deploy.mjs). The template contains placeholders. From `release/` use `npm run setup -- --installed --config wrangler.deploy.json` for a local structural check. Check actual resource ownership, migration state and secrets independently. The gate reads `release/wrangler.deploy.json`. Keep the owner-specific file out of source control.
