@@ -58,6 +58,15 @@ jobs:
         working-directory: release
         run: npm run release
 
+      - name: Smoke-test the isolated legacy dashboard compiler
+        working-directory: release
+        run: |
+          npm run build:legacy
+          grep -Fq '.translate-y-24' dist/legacy/dashboard.css
+          grep -Fq '.bg-emerald-500' dist/legacy/dashboard.css
+          grep -Fq '.grid-cols-12' dist/legacy/dashboard.css
+          test -s dist/legacy/managedatacenter.mjs
+
       - name: Rehearse rollout and preview publication metadata with local fixtures
         working-directory: release
         run: node --test test/staged-release.test.mjs test/github-readiness.test.mjs
