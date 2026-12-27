@@ -64,8 +64,16 @@ try{
     assert.equal(await current.getAttribute('data-page'),name);
     await check(lang+'-'+name);
     // Wait for the responsive layout and the role tree to agree after resizing.
-    await p.locator('#desktop-nav [aria-current=page]').and(p.getByRole('button',{name:/\S/})).waitFor();
-    assert.match(await current.ariaSnapshot(),/button ".+"/,lang+' '+name);
+    const namedCurrent=current.and(p.getByRole('button',{name:/\S/})).and(p.locator('[data-page="'+name+'"]'));
+    await namedCurrent.waitFor();
+    // A late data refresh may detach the nav node during the snapshot. Reacquire
+    // only on an empty tree. A non-empty but incorrectly labelled button still fails.
+    let snapshot=await namedCurrent.ariaSnapshot();
+    for(let frame=0;!snapshot && frame<3;frame++){
+      await p.evaluate(()=>new Promise(resolve=>requestAnimationFrame(()=>resolve())));
+      snapshot=await namedCurrent.ariaSnapshot();
+    }
+    assert.match(snapshot,/button ".+"/,lang+' '+name);
     await p.setViewportSize({width:390,height:844});
     await check(lang+'-'+name+'-mobile');
     if(name==='traffic'){

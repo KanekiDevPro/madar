@@ -535,12 +535,15 @@ try{
   await reload();await login();await nav('servers');
   const filter=page.locator('#page-content [data-filter="do"]');
   await filter.focus();await page.keyboard.press('Space');
-  assert.equal(await filter.getAttribute('aria-pressed'),'true');
-  assert.equal(await filter.evaluate(node=>node===document.activeElement),true);
-  await page.locator('.server-name, .server-card').first().focus();await page.keyboard.press('Enter');
+  // Background inventory reads can replace the nodes between Playwright calls.
+  // Observe the selected state and real keyboard focus on the same live element.
+  await page.locator('#page-content [data-filter="do"][aria-pressed="true"]:focus').waitFor({timeout:5000});
+  const firstServer=page.locator('.server-name, .server-card').first();
+  await firstServer.focus();await page.keyboard.press('Enter');
   await page.locator('#detail-dialog').waitFor();
   await page.keyboard.press('Escape');
-  assert.equal(await page.locator('.server-name, .server-card').first().evaluate(node=>node===document.activeElement),true);
+  await page.locator('#detail-dialog').waitFor({state:'hidden'});
+  await firstServer.and(page.locator(':focus')).waitFor({timeout:5000});
   await page.setViewportSize({width:390,height:844});
   await page.getByRole('button',{name:'به‌روزرسانی',exact:true}).waitFor();
   await page.setViewportSize({width:1440,height:1000});
