@@ -254,6 +254,16 @@ try{
  assert.equal((await context.request.post(origin+'/api/prefs/reset',{headers:prefsAuth,data:{revision}})).status(),200);
  await login();
  await check('Density, saved views and bulk actions work against the real local API',async()=>{
+  // View chips update optimistically. Wait for the write and the panel's
+  // acknowledgement before checking persisted state or editing another view.
+  const saveAndConfirm=async trigger=>{
+   const [response]=await Promise.all([
+    page.waitForResponse(r=>r.url()===origin+'/api/prefs/save'&&r.request().method()==='POST'),
+    trigger()
+   ]);
+   assert.equal(response.status(),200,'preference write must succeed');
+   await page.locator('[data-prefs-meta][data-prefs-source="worker"]').waitFor({state:'attached'});
+  };
   await addEmptyConnections();
   // Table-driven dispatch: N opens creation for an admin, while a single-key
   // shortcut must stay inert behind the dialog and cannot change theme text.
@@ -275,11 +285,17 @@ try{
   const searchHint=page.locator('.fleet-search kbd');assert.equal(await searchHint.innerText(),'/');assert.equal(await searchHint.isVisible(),true);assert.equal(await searchHint.getAttribute('aria-hidden'),'true');
   // The announced shortcut must really move focus, not just exist as an attribute.
   await page.keyboard.press('/');assert.equal(await page.locator('#fleet-search').evaluate(node=>node===document.activeElement),true);await page.locator('#page-title').click();
-  await nav('settings');const densitySetting=page.locator('[data-setting="density"]');assert.equal(await densitySetting.getAttribute('aria-keyshortcuts'),'D');await densitySetting.check();await nav('servers');await page.waitForFunction(()=>document.documentElement.dataset.density==='compact');await page.waitForFunction(()=>document.querySelector('[data-prefs-meta]')?.dataset.prefsSource==='worker');assert.match(await page.locator('[data-prefs-meta]').innerText(),/آخرین به‌روزرسانی ترجیحات/);const storedDensity=await(await context.request.get(origin+'/api/prefs',{headers:{'X-Auth-Key':'local-admin'}})).json();assert.equal(storedDensity.prefs.density,'compact');await page.keyboard.press('d');await page.waitForFunction(()=>document.documentElement.dataset.density==='comfortable');await page.locator('[data-prefs-source="worker"]').waitFor();await page.keyboard.press('d');await page.waitForFunction(()=>document.documentElement.dataset.density==='compact');
-  await page.locator('[data-filter="linode"]').click();await page.locator('[data-action="save-view"]').click();await page.locator('#view-name').fill('فقط Linode');await page.locator('#view-form button[type="submit"]').click();await page.getByRole('button',{name:'فقط Linode',exact:true}).waitFor();
+  await nav('settings');const densitySetting=page.locator('[data-setting="density"]');assert.equal(await densitySetting.getAttribute('aria-keyshortcuts'),'D');await densitySetting.check();await nav('servers');await page.waitForFunction(()=>document.documentElement.dataset.density==='compact');await page.waitForFunction(()=>document.querySelector('[data-prefs-meta]')?.dataset.prefsSource==='worker');assert.match(await page.locator('[data-prefs-meta]').innerText(),/آخرین به‌روزرسانی ترجیحات/);const storedDensity=await(await context.request.get(origin+'/api/prefs',{headers:{'X-Auth-Key':'local-admin'}})).json();assert.equal(storedDensity.prefs.density,'compact');
+  await saveAndConfirm(()=>page.keyboard.press('d'));await page.waitForFunction(()=>document.documentElement.dataset.density==='comfortable');await page.locator('[data-prefs-source="worker"]').waitFor();
+  await saveAndConfirm(()=>page.keyboard.press('d'));await page.waitForFunction(()=>document.documentElement.dataset.density==='compact');
+  await page.locator('[data-filter="linode"]').click();await page.locator('[data-action="save-view"]').click();await page.locator('#view-name').fill('فقط Linode');
+  await saveAndConfirm(()=>page.locator('#view-form button[type="submit"]').click());
+  await page.getByRole('button',{name:'فقط Linode',exact:true}).waitFor();
   await page.locator('[data-filter="all"]').click();assert.equal(await page.locator('[data-filter="linode"]').getAttribute('aria-pressed'),'false');await page.getByRole('button',{name:'فقط Linode',exact:true}).click();assert.equal(await page.locator('[data-filter="linode"]').getAttribute('aria-pressed'),'true');
   const storedViews=await(await context.request.get(origin+'/api/prefs',{headers:{'X-Auth-Key':'local-admin'}})).json();assert.equal(storedViews.prefs.views.length,1);assert.equal(storedViews.prefs.views[0].name,'فقط Linode');assert.equal(storedViews.prefs.views[0].filter,'linode');
-  await page.locator('[data-filter="aws"]').click();await page.locator('[data-action="save-view"]').click();await page.locator('#view-name').fill('AWS فقط');await page.locator('#view-form button[type="submit"]').click();await page.getByRole('button',{name:'AWS فقط',exact:true}).waitFor();
+  await page.locator('[data-filter="aws"]').click();await page.locator('[data-action="save-view"]').click();await page.locator('#view-name').fill('AWS فقط');
+  await saveAndConfirm(()=>page.locator('#view-form button[type="submit"]').click());
+  await page.getByRole('button',{name:'AWS فقط',exact:true}).waitFor();
   await page.locator('[data-action="views-manage"]').click();assert.equal(await page.locator('#views-dialog .view-row').count(),2);
   // Applying from the manager must not close it: operators can preview a view and
   // keep renaming or reordering in the same dialog.
@@ -292,12 +308,17 @@ try{
   // to apply it again, and the focused row never gets renamed by accident.
   await page.keyboard.press('Control+Enter');await page.waitForFunction(()=>document.getElementById('toast').textContent.includes('همین حالا فعال است'));assert.equal(await page.locator('#views-dialog .view-row').nth(1).locator('input[name="name"]').inputValue(),'AWS فقط');
   await page.locator('#views-dialog .view-row').nth(0).locator('input[name="name"]').fill('AWS فقط');await page.locator('#views-dialog .view-row').nth(0).locator('button[type="submit"]').click();assert.match(await page.locator('#views-error').innerText(),/تکراری/);
-  await page.locator('#views-dialog .view-row').nth(0).locator('input[name="name"]').fill('Linode فعال');await page.locator('#views-dialog .view-row').nth(0).locator('button[type="submit"]').click();await page.waitForFunction(()=>[...document.querySelectorAll('.saved-views .view-chip')].some(node=>node.textContent.trim()==='Linode فعال'));
+  await page.locator('#views-dialog .view-row').nth(0).locator('input[name="name"]').fill('Linode فعال');
+  await saveAndConfirm(()=>page.locator('#views-dialog .view-row').nth(0).locator('button[type="submit"]').click());
+  await page.waitForFunction(()=>[...document.querySelectorAll('.saved-views .view-chip')].some(node=>node.textContent.trim()==='Linode فعال'));
   const renamed=await(await context.request.get(origin+'/api/prefs',{headers:{'X-Auth-Key':'local-admin'}})).json();assert.deepEqual(renamed.prefs.views.map(view=>view.name),['Linode فعال','AWS فقط']);
-  await page.locator('#views-dialog .view-row').nth(0).locator('[data-action="view-move"][data-dir="1"]').click();await page.waitForFunction(()=>{const chips=[...document.querySelectorAll('.saved-views .view-chip[data-action="apply-view"]')];return chips.length===2&&chips[0].textContent.trim()==='AWS فقط';});
+  await saveAndConfirm(()=>page.locator('#views-dialog .view-row').nth(0).locator('[data-action="view-move"][data-dir="1"]').click());
+  await page.waitForFunction(()=>{const chips=[...document.querySelectorAll('.saved-views .view-chip[data-action="apply-view"]')];return chips.length===2&&chips[0].textContent.trim()==='AWS فقط';});
   const reordered=await(await context.request.get(origin+'/api/prefs',{headers:{'X-Auth-Key':'local-admin'}})).json();assert.deepEqual(reordered.prefs.views.map(view=>view.name),['AWS فقط','Linode فعال']);
-  await page.locator('#views-dialog .view-row').nth(1).locator('[data-action="view-delete"]').click();await page.waitForFunction(()=>document.querySelectorAll('#views-dialog .view-row').length===1);await page.locator('#views-dialog').getByRole('button',{name:'بستن',exact:true}).click();assert.equal(await page.locator('.saved-views .view-chip[data-action="apply-view"]').count(),1);
-  await page.getByRole('button',{name:'حذف نمای AWS فقط',exact:true}).click();await page.waitForFunction(()=>document.querySelectorAll('.saved-views .view-chip[data-action="apply-view"]').length===0);const clearedViews=await(await context.request.get(origin+'/api/prefs',{headers:{'X-Auth-Key':'local-admin'}})).json();assert.deepEqual(clearedViews.prefs.views,[]);
+  await saveAndConfirm(()=>page.locator('#views-dialog .view-row').nth(1).locator('[data-action="view-delete"]').click());
+  await page.waitForFunction(()=>document.querySelectorAll('#views-dialog .view-row').length===1);await page.locator('#views-dialog').getByRole('button',{name:'بستن',exact:true}).click();assert.equal(await page.locator('.saved-views .view-chip[data-action="apply-view"]').count(),1);
+  await saveAndConfirm(()=>page.getByRole('button',{name:'حذف نمای AWS فقط',exact:true}).click());
+  await page.waitForFunction(()=>document.querySelectorAll('.saved-views .view-chip[data-action="apply-view"]').length===0);const clearedViews=await(await context.request.get(origin+'/api/prefs',{headers:{'X-Auth-Key':'local-admin'}})).json();assert.deepEqual(clearedViews.prefs.views,[]);
   await page.locator('[data-filter="all"]').click();
   const twoServers={...inventory,servers:[{...base,id:'71',name:'bulk-one',status:'active',rawState:'active'},{...base,id:'72',name:'bulk-two',status:'active',rawState:'active'}],partialProviders:[],truncated:false,operationWarnings:[]};
   await page.route('**/api/servers',route=>route.fulfill({json:twoServers}));await page.locator('#refresh-button').click();await page.waitForFunction(()=>document.querySelectorAll('.server-name, .server-card').length===2);
