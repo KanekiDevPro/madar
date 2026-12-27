@@ -113,10 +113,47 @@ test('restore is create-only by default and refuses unsafe or unknown records',a
   }
   assert.deepEqual(applied.conflicts,['deny:existing']);
   const replace = await post(cp,{op:'restore',entries:[['deny:existing',{until:1}]],mode:'replace',apply:true});
-  assert.equal(replace.created,1);
-  assert.equal(dataOf(cp).get('deny:existing').until,1,'replace mode may overwrite');
+  assert.equal(replace.created,0);
+  assert.deepEqual(replace.conflicts,['deny:existing']);
+  assert.equal(dataOf(cp).get('deny:existing').until,before,'replace cannot shorten a denial');
   assert.equal(dataOf(cp).has('lease:42'),false,'replace mode still refuses live safety markers');
   assert.equal([...dataOf(cp).keys()].some(k=>k.startsWith('restore:')),true,'an applied restore is recorded durably');
+});
+
+test('shared restore cannot revive a revoked signed session',async()=>{
+  const e=environment();
+  const first=(await h.mintSession('123',e)).token;
+  const other=(await h.mintSession('123',e)).token;
+  const http=(token,path,body=null)=>worker.fetch(request(path,body,token),e,context);
+  assert.equal((await http(first,'/api/revoke',{})).status,200);
+  const key='deny:'+first.slice(5).split('.')[0];
+  const store=dataOf(e.CONTROL_PLANE);
+  const original=store.get(key).until;
+  const restore=async(entries,apply)=>(await http(other,'/api/backup/restore',
+    {scope:'shared',mode:'replace',entries,apply})).json();
+  for(const apply of [false,true]){
+    const result=await restore([[key,{until:1}]],apply);
+    assert.equal((await http(first,'/api/auth')).status,401);
+    assert.equal(store.get(key).until,original);
+    assert.deepEqual(result.conflicts,[key]);
+    assert.equal(result.skipped,1);
+  }
+  const longer={until:original+60000};
+  assert.equal((await restore([[key,longer]],true)).created,1);
+  assert.deepEqual(store.get(key),longer);
+  assert.equal((await http(other,'/api/auth')).status,200);
+});
+
+test('invalid denials are rejected and duplicate entries cannot roll back a longer denial',async()=>{
+  const cp=binding(),key='deny:checked',later={until:Date.now()+60000};
+  const invalid=[['deny:',later],...[null,[],{}, {until:'9'}, {until:-1}, {until:1.2}].map(v=>[key,v])];
+  for(const apply of [false,true]){
+    const r=await post(cp,{op:'restore',entries:[...invalid,[key,later],[key,{until:0}]],mode:'replace',apply});
+    assert.equal(r.rejected,invalid.length);
+    assert.equal(r.created,1);
+    assert.deepEqual(r.conflicts,[key]);
+    assert.deepEqual(dataOf(cp).get(key),apply?later:undefined);
+  }
 });
 
 test('restore drill: export from one ControlPlane, restore into an empty one, digests match',async()=>{

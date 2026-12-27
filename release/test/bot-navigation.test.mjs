@@ -250,6 +250,21 @@ test('localized snapshot controls preserve provider and immutable snapshot refer
   }
 });
 
+test('token prompts warn about manual cleanup even if input state expires',async()=>{
+  for(const lang of ['fa','en']){
+    const {env,send,calls}=fixture();
+    await send('language:'+lang,{button:true});
+    const prompt=await send('add_dc_do',{button:true});
+    assert.match(prompt.text,lang==='fa'?/خودتان.*پاک کنید/:/Delete it yourself/);
+    await env.KV.delete('st_123');
+    assert.equal(await send('expired-fixture-only'),null);
+    const all=await send('aws_add_all',{button:true});
+    assert.match(all.text,lang==='fa'?/خودتان.*پاک کنید/:/Delete it yourself/);
+    assert(!calls.some(c=>String(c.body).includes('expired-fixture-only')));
+    assert(calls.every(c=>new URL(c.url).hostname==='api.telegram.org'));
+  }
+});
+
 test('never prompt for a token without saved state, warn if cleanup fails on invalid tokens',async()=>{
   const {env,send,calls}=fixture({denyDelete:true});
   await send('language:en',{button:true});
