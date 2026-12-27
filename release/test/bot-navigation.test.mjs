@@ -258,6 +258,8 @@ test('token prompts warn about manual cleanup even if input state expires',async
     assert.match(prompt.text,lang==='fa'?/خودتان.*پاک کنید/:/Delete it yourself/);
     await env.KV.delete('st_123');
     assert.equal(await send('expired-fixture-only'),null);
+    const all=await send('aws_add_all',{button:true});
+    assert.match(all.text,lang==='fa'?/خودتان.*پاک کنید/:/Delete it yourself/);
     assert(!calls.some(c=>String(c.body).includes('expired-fixture-only')));
     assert(calls.every(c=>new URL(c.url).hostname==='api.telegram.org'));
   }

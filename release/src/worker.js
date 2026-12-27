@@ -4322,11 +4322,11 @@ async function handleApiPrefs(request, env, reset = false) {
   return jsonResponse({ ok:true, ...result.record }, 200);
 }
 
-/** @param {{id?: string,state?: string,panelRead?: Record<string,boolean>,reconciliation?: any,dispatchedAt?: string,ts?: string,[key:string]: unknown}} operation @param {string} role */
+/** @param {{id?: string,state?: string,panelRead?: Record<string,boolean>,reconciliation?: any,restoredWorkflow?: {pending:boolean},dispatchedAt?: string,ts?: string,[key:string]: unknown}} operation @param {string} role */
 function webOperationReceipt(operation,role) {
-  const {panelRead,reconciliation,...receipt}=operation;
+  const {panelRead,reconciliation,restoredWorkflow,...receipt}=operation;
   return {...receipt,read:panelRead?.[role]===true,reconciliation:reconciliation?{
-    ...reconciliation,reviewReady:hasReceiptReviewEvidence(reconciliation)
+    ...reconciliation,reviewReady:!restoredWorkflow?.pending && hasReceiptReviewEvidence(reconciliation)
   }:reconciliation};
 }
 
@@ -5289,7 +5289,7 @@ async function processUpdateInner(update, baseEnv, execCtx, whOrigin) {
       const regionAll = awsDefaultRegion(env);
       if (!awsEnvReady(env)) {
         if (!(await setState(userId, { k: 'aws_keys', stage: 'id', region: regionAll }, env))) return editTelegramMessage(chatId, messageId, "⚠️ ذخیره‌سازی موقت ناموفق بود؛ دوباره تلاش کنید.", env, [[{ text: (en ? "🔙 Back" : "🔙 بازگشت"), callback_data: "manage_dcs" }]]);
-        return editTelegramMessage(chatId, messageId, `${en ? "☁️ <b>Add AWS (all regions)</b>\n\nNo Worker credentials configured. Enter keys for this account. Default region · " : "☁️ <b>افزودن AWS (همه ریجن‌ها)</b>\n\nاعتبار AWS روی ورکر تنظیم نشده؛ کلیدهای همین دیتاسنتر را وارد کنید. ریجن فعال پیش‌فرض: "}${awsRegionName(regionAll)}${en ? " (You can change this later.)\n\nSend the <b>Access Key ID</b>." : " (بعداً از «تعویض ریجن AWS» قابل تغییر است).\n\n<b>Access Key ID</b> را ارسال کنید:"}`, env, [[{ text: (en ? "❌ Cancel" : "❌ انصراف"), callback_data: "aws_cancel" }]]);
+        return editTelegramMessage(chatId, messageId, `${en ? "☁️ <b>Add AWS (all regions)</b>\n\nNo Worker credentials configured. Enter keys for this account. Default region · " : "☁️ <b>افزودن AWS (همه ریجن‌ها)</b>\n\nاعتبار AWS روی ورکر تنظیم نشده؛ کلیدهای همین دیتاسنتر را وارد کنید. ریجن فعال پیش‌فرض: "}${awsRegionName(regionAll)}${en ? " (You can change this later.)\n\nSend the <b>Access Key ID</b>. Delete it yourself if still visible." : " (بعداً از «تعویض ریجن AWS» قابل تغییر است).\n\n<b>Access Key ID</b> را ارسال کنید. اگر پیام ماند، خودتان آن را پاک کنید."}`, env, [[{ text: (en ? "❌ Cancel" : "❌ انصراف"), callback_data: "aws_cancel" }]]);
       }
       await editTelegramMessage(chatId, messageId, (en ? "⏳ Checking access…" : "⏳ در حال بررسی دسترسی .."), env, []);
       const probeAll = await ec2Query({ region: regionAll }, env, 'DescribeInstances', { 'MaxResults': '5' });

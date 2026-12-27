@@ -7,7 +7,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import worker, { __testHooks as h } from '../src/worker.js';
-import { environment, context, mockNetwork, provider } from './helpers.mjs';
+import { environment, context, mockNetwork, provider, request } from './helpers.mjs';
 
 const SID = 'i-0123456789abcdef0';
 // Mirrors providerScope for an AWS provider whose keys come from env: the
@@ -88,6 +88,48 @@ for (const mode of ['create', 'replace']) test('restore in ' + mode + ' mode nev
   assert.equal((await post(ack)).ok, true);
   await h.resumeWorkflows(e);
   assert.deepEqual(actions, [], 'acknowledging does not dispatch a command');
+});
+
+for (const state of ['dispatching', 'accepted', 'unknown']) test('panel can inspect and acknowledge restored ' + state + ' resize without attempting a mutation', async () => {
+  const { e, p, actions, actor } = await setup({
+    power: 'stopped', instanceType: 't3.large', state, effect: false,
+    receiptSteps: [{ action: 'StopInstances', state: 'accepted' }, { action: 'ModifyInstanceAttribute', state }],
+    plannedSteps: ['stop', 'resize', 'start'],
+  });
+  const receipt = doneRec(actor), key = 'operation:' + receipt.id;
+  receipt.reconciliation = { outcome: 'succeeded', checkedAt: '2020-01-01T00:00:00Z', evidence: { kind: 'aws-instance' } };
+  actor.data.delete(key);
+  const restored = await actor.fetch('https://control/', {
+    method: 'POST', body: JSON.stringify({ op: 'restore', entries: [[key, receipt]], apply: true }),
+  });
+  assert.equal((await restored.json()).created, 1);
+  const exported = await actor.fetch('https://control/', {
+    method: 'POST', body: JSON.stringify({ op: 'backup', prefix: 'operation:' }),
+  });
+  assert.deepEqual((await exported.json()).entries, [[key, receipt]]);
+  const api = (path, data = null) => worker.fetch(request(path, data, 'admin'), e, context);
+  const ack = () => api('/api/operation/ack', { providerId: p.id, operationId: receipt.id, serverId: SID });
+  const list = await (await api('/api/operation')).json();
+  const row = list.operations.find(r => r.id === receipt.id);
+  assert.equal(row.state, 'unknown');
+  assert.equal(row.reconciliation.reviewReady, false);
+  assert.equal((await (await ack()).json()).reason, 'reconciliation-required');
+  const inspect = await api('/api/operation?providerId=' + p.id + '&id=' + receipt.id);
+  assert.equal((await inspect.json()).operation.reconciliation.reviewReady, true);
+  await h.resumeWorkflows(e);
+  actor.data.set('lease:' + SID, { operationId: 'active', until: Date.now() + 60000 });
+  assert.equal((await ack()).status, 409);
+  actor.data.delete('lease:' + SID);
+  actor.data.set('effect:' + SID, { kind: 'uncertain', operationId: 'other' });
+  assert.equal((await ack()).status, 409);
+  assert.equal(actor.data.get('effect:' + SID).operationId, 'other');
+  actor.data.delete('effect:' + SID);
+  assert.equal((await ack()).status, 200);
+  assert.equal((await ack()).status, 409);
+  assert.equal(doneRec(actor).reviewed, true);
+  assert.equal(actor.data.has('effect:' + SID), false);
+  await h.resumeWorkflows(e);
+  assert.deepEqual(actions, ['DescribeInstances']);
 });
 
 test('resume continues a verified interrupted workflow to completion', async () => {

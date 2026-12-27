@@ -319,6 +319,7 @@ function backupEntry(key, value) {
   // Restore provenance belongs to this namespace, not the portable digest.
   if (key.startsWith(OPERATION_PREFIX) && value?.restoredWorkflow) {
     const receipt = { ...value };
+    if (receipt.restoredWorkflow.originalState) receipt.state = receipt.restoredWorkflow.originalState;
     delete receipt.restoredWorkflow;
     return [key, receipt];
   }
@@ -455,7 +456,17 @@ async function restoreEntries(tx, b, now) {
       continue;
     }
     // A receipt is historical evidence, never authorization to replay a plan.
-    const restored = receipt && value?.workflow === 'resize' ? { ...value, restoredWorkflow: 'pending' } : value;
+    let restored = value;
+    if (receipt && value?.workflow === 'resize') {
+      const inFlight = !value.reviewed && value.warning && ['dispatching','accepted'].includes(value.state);
+      restored = { ...value, restoredWorkflow: { pending: true } };
+      if (inFlight) {
+        // Leases are never imported. Preserve the portable state for digest
+        // verification until the first fresh, explicit inspection.
+        restored.restoredWorkflow.originalState = value.state;
+        restored.state = 'unknown';
+      }
+    }
     pending.set(key, restored);
     if (apply) await tx.put(key, restored);
     created++;
@@ -802,7 +813,7 @@ export class ControlPlane {
         // Restore can race a cron tick which already read the old receipt.
         if (b.resume === true && rec.restoredWorkflow) return {ok:false,reason:'restored-workflow'};
         // Keep the receipt ineligible for cron even after a fresh observation.
-        const review = rec.restoredWorkflow ? {restoredWorkflow:'checked'} : {};
+        const review = rec.restoredWorkflow ? {restoredWorkflow:{pending:false}} : {};
         const outcome=b.outcome||'unknown',reconciliation={outcome,checkedAt:new Date(now).toISOString(),evidence:b.evidence||null};
         const steps=Array.isArray(b.steps)?b.steps:rec.steps;
         if(rec.state==='unknown'||rec.reviewed){
@@ -877,13 +888,18 @@ export class ControlPlane {
       }
       if (b.op === 'ack') {
         const effect = await tx.get(effectKey);
-        if (!effect || b.operationId !== effect.operationId) return { ok: false, reason: 'effect-mismatch' };
-        const key='operation:'+effect.operationId,rec=await tx.get(key);
+        if (effect && b.operationId !== effect.operationId) return { ok: false, reason: 'effect-mismatch' };
+        const key='operation:'+b.operationId,rec=await tx.get(key);
+        // A restored warning blocks acquire even before the first attempt
+        // materializes an effect. Review must not require a new mutation.
+        if (!effect && !(b.requireReconciled && rec?.workflow === 'resize' && rec.restoredWorkflow &&
+            rec.id === b.operationId && rec.userId === String(b.userId) && rec.providerId === b.providerId &&
+            rec.warning && !rec.reviewed && !(await tx.get(leaseKey)))) return {ok:false,reason:'effect-mismatch'};
         if (b.requireReconciled && rec &&
             ((rec.userId && rec.userId !== String(b.userId)) ||
              (rec.providerId && rec.providerId !== b.providerId) ||
              String(rec.serverId) !== resource)) return {ok:false,reason:'effect-mismatch'};
-        if (b.requireReconciled && (rec?.restoredWorkflow === 'pending' || !hasReceiptReviewEvidence(rec?.reconciliation))) return { ok: false, reason: 'reconciliation-required' };
+        if (b.requireReconciled && (rec?.restoredWorkflow?.pending || !hasReceiptReviewEvidence(rec?.reconciliation))) return { ok: false, reason: 'reconciliation-required' };
         await tx.delete(effectKey);
         if(rec)await tx.put(key,{...rec,reviewed:true,reviewedAt:now});
         return { ok: true, operation: rec ? { ...rec, reviewed: true, reviewedAt: now } : null };
