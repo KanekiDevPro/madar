@@ -47,19 +47,24 @@ test('cards and table share per-server selection, a mixed select-all, and bulk a
   const search=page.getByRole('searchbox',{name:'جست‌وجوی فهرست سرورها'});
   await search.fill('bulk-live');
   assert.equal(await page.locator('.server-card-item').count(),2);
-  assert.equal(await search.evaluate(node=>document.activeElement===node),true);
+  await search.and(page.locator(':focus')).waitFor({timeout:5000});
   await search.fill('');
-  const composingInput=await search.elementHandle();
-  await search.evaluate(node=>{
+  // A background refresh may replace the field before composition starts.
+  // Start the IME and capture its actual target in the same browser task.
+  const composingInput=await page.evaluateHandle(()=>{
+    const node=document.activeElement;
+    if(!(node instanceof HTMLInputElement) || node.id!=='fleet-search')throw new Error('Fleet search lost focus before composition');
     node.dispatchEvent(new CompositionEvent('compositionstart',{bubbles:true}));
     node.value='bulk-live';
     node.dispatchEvent(new InputEvent('input',{bubbles:true,isComposing:true}));
+    return node;
   });
   await page.locator('#refresh-button').evaluate(button=>button.click());
   await refreshDone(page);
   assert.equal(await composingInput.evaluate(node=>node.isConnected&&document.activeElement===node),true);
   assert.equal(await page.locator('.server-card-item').count(),4,'wait for composition to finish before filtering');
-  await search.evaluate(node=>node.dispatchEvent(new CompositionEvent('compositionend',{bubbles:true,data:'bulk-live'})));
+  await composingInput.evaluate(node=>node.dispatchEvent(new CompositionEvent('compositionend',{bubbles:true,data:'bulk-live'})));
+  await composingInput.dispose();
   assert.equal(await page.locator('.server-card-item').count(),2);
   await search.fill('');
   await select(page,'bulk-live-one').check();
