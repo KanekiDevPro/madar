@@ -2,4 +2,5 @@
 * -text
 *.woff2 binary
 *.png binary
+*.mp4 binary
 *.jpg binary

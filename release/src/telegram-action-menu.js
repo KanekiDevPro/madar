@@ -6,6 +6,10 @@ const actionLabels = {
   snaps:'Snapshots', enable_backups:'Enable backups', disable_backups:'Disable backups'
 };
 const actionRisks = {
+  snapshot:['نگهداری اسنپ‌شات ممکن است هزینه داشته باشد.', 'Your provider may charge for snapshot storage.'],
+  resize:['قیمت پلن تغییر می‌کند و ممکن است سرویس موقتاً قطع شود.', 'Check the new price. Resizing may interrupt your services.'],
+  password_reset:['رمز فعلی root دیگر کار نخواهد کرد.', 'The current root password will stop working.'],
+  rebuild:['نصب مجدد داده‌های دیسک سیستم‌عامل را پاک می‌کند. ابتدا بکاپ را بررسی کنید.', 'Rebuilding erases the system disk. Verify your backup first.'],
   shutdown:['سرویس‌های روی سرور قطع می‌شوند. ممکن است هزینهٔ منابع همچنان محاسبه شود.', 'Services will stop. Resource charges may continue.'],
   reboot:['سرویس‌ها تا پایان راه‌اندازی دوباره در دسترس نخواهند بود.', 'Services will be unavailable during the restart.'],
   enable_backups:['فعال کردن بکاپ ممکن است هزینهٔ جداگانه داشته باشد.', 'Enabling backups may incur additional charges.'],
@@ -22,8 +26,18 @@ async function showConfirmAction(chatId, messageId, action, id, extraInfo, param
   }
   const risk = actionRisks[action]?.[en ? 1 : 0];
   const cb = await cbExec(userId, providerId, action, id, param, env);
-  const text = `${en ? "⚠️ <b>Confirm action</b>\n\nAction · <b>" : "⚠️ <b>تایید عملیات</b>\n\nعمل: <b>"}${(en ? actionLabels : ACTION_NAMES)[action] || escapeHtml(action)}${en ? "</b>\nServer · <code>" : "</b>\nسرور: <code>"}${escapeHtml(id)}</code>${extraInfo ? `\n${extraInfo}` : ''}${risk ? "\n⚠️ " + risk : ""}${en ? "\n\nContinue?" : "\n\nمطمئنید؟"}`;
-  await editTelegramMessage(chatId, messageId, text, env, [[{ text: (en ? "✅ Yes" : "✅ بله"), callback_data: cb }, { text: (en ? "❌ Cancel" : "❌ انصراف"), callback_data: await cbInfo(userId, providerId, id, env) }]]);
+  const label = (en ? actionLabels : ACTION_NAMES)[action] || action;
+  const lines = [
+    '<b>' + escapeHtml(label) + '</b>',
+    (en ? 'Server ID · ' : 'شناسهٔ سرور · ') + '<code>' + escapeHtml(id) + '</code>',
+    extraInfo,
+    risk && '\n⚠️ ' + risk,
+    en ? '\nContinue?' : '\nادامه می‌دهید؟',
+  ];
+  await editTelegramMessage(chatId, messageId, lines.filter(Boolean).join('\n'), env, [[
+    { text: label, callback_data: cb },
+    { text: en ? 'Cancel' : 'انصراف', callback_data: await cbInfo(userId, providerId, id, env) }
+  ]]);
 }
 
 async function startDestroyConfirm(chatId, messageId, userId, provider, id, env) {
@@ -32,7 +46,7 @@ async function startDestroyConfirm(chatId, messageId, userId, provider, id, env)
   if (det.error || !det.name) return editTelegramMessage(chatId, messageId, `${en ? "❌ Could not read server details.\n" : "❌ خطا در دریافت اطلاعات سرور:\n"}${(en && knownEnglishMessage(det.message)) || det.message || (en ? "Server not found." : 'سرور یافت نشد.')}`, env, [[{ text: (en ? "🔙 List" : "🔙 لیست"), callback_data: "list_droplets" }]]);
   const ok = await setState(userId, { k: 'destroy', id, name: det.name, pv: pvKey(provider) }, env);
   if (!ok) return editTelegramMessage(chatId, messageId, (en ? "❌ Could not save the confirmation. Deletion is blocked." : "❌ ذخیره‌سازی KV ناموفق بود؛ حذف بدون تایید امن ممکن نیست."), env, [[{ text: (en ? "🔙 Back" : "🔙 بازگشت"), callback_data: await cbInfo(userId, provider.id, id, env) }]]);
-  const text = `${en ? "⚠️ <b>Permanently delete server</b>\n\n🖥 Server · <b>" : "⚠️ <b>حذف دائمی سرور</b>\n\n🖥 سرور: <b>"}${escapeHtml(det.name)}</b>\n🆔 ID: <code>${escapeHtml(id)}${en ? "</code>\n\n🗑 All data will be permanently lost. This cannot be undone.\n\nSend the exact server name to confirm." : "</code>\n\n🗑 همه داده‌ها برای همیشه از بین می‌رود و قابل بازگشت نیست.\n\nبرای تایید، نام سرور را دقیقاً ارسال کنید:"}`;
+  const text = `${en ? "⚠️ <b>Permanently delete server</b>\n\n🖥 Server · <b>" : "⚠️ <b>حذف دائمی سرور</b>\n\n🖥 سرور: <b>"}${escapeHtml(det.name)}</b>\n🆔 ID: <code>${escapeHtml(id)}${en ? "</code>\n\n🗑 All data will be permanently lost. This cannot be undone.\n\nSend the exact server name to confirm. Use /cancel to stop." : "</code>\n\nداده‌های این سرور حذف می‌شوند. این کار قابل بازگشت نیست.\n\nبرای حذف، نام سرور را دقیقاً همان‌طور که بالا نوشته شده بفرستید. برای لغو /cancel را بزنید."}`;
   await editTelegramMessage(chatId, messageId, text, env, [[{ text: (en ? "❌ Cancel" : "❌ انصراف"), callback_data: await cbInfo(userId, provider.id, id, env) }]]);
 }
 

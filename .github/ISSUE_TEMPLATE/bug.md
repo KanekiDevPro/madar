@@ -1,38 +1,21 @@
 ---
-name: Reproducible problem
+name: Bug report · گزارش مشکل
 labels: bug
-about: Describe a local demo problem with synthetic data
+about: Tell us where you got stuck. فارسی هم بنویسید.
 ---
 
-This form creates an issue. For sensitive problems, use the private reporting instructions in SECURITY.md. Remove IDs, tokens, IPs, screenshots of private data and logs.
+This issue will be public. For a permission problem or exposed data, use [private reporting](https://github.com/KanekiDevPro/madar/security/advisories/new).
+این صفحه عمومی است. مشکل دسترسی یا افشای اطلاعات را خصوصی گزارش دهید.
 
-برای گزارش امنیتی از راهنمای خصوصی SECURITY.md استفاده کنید. شناسه، توکن، نشانی سرور، تصویر خصوصی یا گزارش خام را در این فرم ننویسید.
+### What happened? / چه اتفاقی افتاد؟
 
-## Environment
+<!-- What did you expect? What happened instead? -->
 
-Revision, Node, browser, language and viewport
+### How can we reproduce it? / چطور تکرارش کنیم؟
 
-## Reproduction in the local demo
+<!-- Use the local demo or fictional examples. Never paste tokens, chat IDs, real IPs, backups or raw logs. -->
+<!-- از دادهٔ ساختگی استفاده کنید. رمز، شناسهٔ تلگرام، IP واقعی، بکاپ و لاگ خام نفرستید. -->
 
-1.
+### Where did you see it? / محیط اجرا
 
-## Expected result
-
-## Actual result
-
-## Scope and reproducibility
-
-- Demo role, route or command and preconditions
-- Frequency and last working revision
-- Can you finish the task another way?
-- [ ] Reproduced with fictional data and removed personal identifiers
-- [ ] This is safe for public discussion. Security issues belong in the private channel.
-- Was this a clean install or an upgrade? Record the installed version from Settings or `/about`.
-
-## Test information · اطلاعات آزمون
-
-- Language, role, demo revision and browser or Telegram client
-- Smallest safe example using a fictional account
-- Does this involve duplicate actions, confusing feedback or access boundaries?
-
-اگر گزارش شامل اطلاعات حساس است آن را در Issue عمومی ننویسید. برای گزارش عادی، زبان، نقش، نسخه و مراحل بازتولید را با دادهٔ ساختگی ذکر کنید.
+<!-- Version or commit, role, language, browser or Telegram client. -->

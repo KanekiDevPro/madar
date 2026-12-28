@@ -330,6 +330,10 @@ test('confirmation and permanent deletion retain the same target and warnings in
     assert.deepEqual(results[i].buttons.flat().map(b=>b.callback_data),results[i+2].buttons.flat().map(b=>b.callback_data));
     assert.doesNotMatch(results[i+2].text,/[\u0600-\u06ff]/);
   }
+  assert.match(results[0].buttons[0][0].text,/اسنپ‌شات/);
+  assert.match(results[2].buttons[0][0].text,/Take a snapshot/);
+  assert.match(results[0].text,/هزینه/);
+  assert.match(results[2].text,/charge/i);
   assert.equal(results[2].buttons[0][0].callback_data,'7|dc_example|snapshot|42');
 });
 

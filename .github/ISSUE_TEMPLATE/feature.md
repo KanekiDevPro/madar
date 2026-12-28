@@ -1,33 +1,16 @@
 ---
-name: Feature request
+name: Feature request · پیشنهاد
 labels: enhancement
-about: Describe a user task and the expected outcome
+about: Which part of your routine could be easier? کدام کار را می‌شود ساده‌تر کرد؟
 ---
 
-Use SECURITY.md for private reports. Keep credentials and real account details out of this form.
+### What are you trying to do? / چه کاری می‌خواهید انجام دهید؟
 
-برای گزارش خصوصی از راهنمای SECURITY.md استفاده کنید. اطلاعات ورود یا حساب واقعی را در این فرم ننویسید.
+<!-- One example helps. Which role and which part of the bot or panel? -->
 
-## Task and role
+### How do you do it today? / الان چطور انجامش می‌دهید؟
 
-## Current limitation
+### What would a good result look like? / نتیجهٔ دلخواهتان چیست؟
 
-## Proposed behavior and safety checks
-
-Use fictional data only.
-
-## Acceptance criteria
-
-- What would count as success?
-- Which roles and providers should be supported?
-- What should happen on empty data, permission loss or a timeout?
-- Could this create costs, change access or affect a running service?
-- Which parts should remain read-only or require confirmation?
-
-## Test information · اطلاعات آزمون
-
-- Language, role, demo revision and browser or Telegram client
-- Smallest safe example using a fictional account
-- Does this involve duplicate actions, confusing feedback or access boundaries?
-
-اگر گزارش شامل اطلاعات حساس است آن را در Issue عمومی ننویسید. برای گزارش عادی، زبان، نقش، نسخه و مراحل بازتولید را با دادهٔ ساختگی ذکر کنید.
+Please use fictional examples. [Security reports are private](https://github.com/KanekiDevPro/madar/security/advisories/new).
+از مثال ساختگی استفاده کنید. مشکل امنیتی را خصوصی گزارش دهید.

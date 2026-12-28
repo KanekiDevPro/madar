@@ -28,6 +28,11 @@ def checked(name):
     if not file.is_file() or file.resolve()!=file or any(p.is_symlink() for p in [file,*file.parents]):
         raise SystemExit("Missing or redirected file " + name)
     raw = file.read_bytes()
+    # Only the reviewed local recording may be packaged as MP4.
+    if name == "docs/images/tour.mp4":
+        if hashlib.sha256(raw).hexdigest() != 'c9fea60e4eda1f93e431ebc731de82e82eacb6b7c041107263b33d40bab7a690':
+            raise SystemExit("Review the demo recording and refresh its SHA-256")
+        return raw
     if path.suffix not in {".png",".woff2",".webm"}:
         text = raw.decode("utf-8")
         # The AWS published example and its two numbered variants are mock IDs.

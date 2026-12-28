@@ -1,1 +1,5 @@
 blank_issues_enabled: false
+contact_links:
+  - name: Report a vulnerability privately · گزارش خصوصی مشکل امنیتی
+    url: https://github.com/KanekiDevPro/madar/security/advisories/new
+    about: Use a private report for access or data exposure concerns.

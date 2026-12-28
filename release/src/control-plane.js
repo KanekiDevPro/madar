@@ -1,3 +1,4 @@
+import {botLanguageKey} from './bot-i18n.js';
 import {uncertainOperation,warningText} from './operation-messages.js';
 import {serverMetadata} from './server-metadata.js';
 import { awsMigrationStorage, awsScopeRouting } from './aws-scope-migration.js';
@@ -576,11 +577,18 @@ export class ControlPlane {
       const channels = { telegram: [...priorTg], webhook: priorChannels.webhook || null };
       const upsert = entry => { const i = channels.telegram.findIndex(x => x && String(x.chatId) === String(entry.chatId)); if (i >= 0) channels.telegram[i] = entry; else channels.telegram.push(entry); };
       const warning = warningText(rec.warning, rec.serverId);
-      const server = rec.serverId === 'create' ? '' : `\nشناسهٔ سرور: ${rec.serverId}`;
-      const textBody = `⚠️ ${warning}\nرسید: ${rec.id}\nحساب: ${rec.providerId || 'نامشخص'}${server}`;
       if (this.env.BOT_TOKEN) {
         for (const chatId of chatTargets) {
           sends++;
+          let en = false;
+          try { en = (await this.env.KV?.get(botLanguageKey(chatId))) === 'en'; }
+          catch { /* Keep delivering alerts if the language preference is unavailable. */ }
+          const textBody = [
+            '⚠️ ' + warningText(rec.warning, rec.serverId, en),
+            (en ? 'Receipt: ' : 'رسید: ') + rec.id,
+            (en ? 'Account: ' : 'حساب: ') + (rec.providerId || (en ? 'unknown' : 'نامشخص')),
+            ...(rec.serverId === 'create' ? [] : [(en ? 'Server ID: ' : 'شناسهٔ سرور: ') + rec.serverId])
+          ].join('\n');
           try {
             const response = await fetch(`https://api.telegram.org/bot${this.env.BOT_TOKEN}/sendMessage`, {method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({chat_id:chatId,text:textBody}),signal:AbortSignal.timeout(8000)});
             // Telegram echoes the original text and chat metadata. Truncating

@@ -1,30 +1,30 @@
-# Contributing · مشارکت
+# Contributing to Madar
 
-Use [local setup](docs/local.md) first. Keep changes focused, include regression tests and describe any effect on permissions, data formats or recovery. Use synthetic fixtures only. For sensitive reports follow [SECURITY.md](SECURITY.md).
+A useful bug report can be as short as “I signed in as `local-viewer`, searched for `192.0.2.42` and the server list stayed empty.” Include the version and browser or Telegram client. Use the [demo](docs/start.md) for examples. If you found a way to see another account’s data, [report it privately](SECURITY.md).
 
-Work in `release/src/` for the Worker and `ui-prototype/` for the connected panel. Rebuild generated artifacts from source. From `release/` after `npm ci` run the relevant checks.
+## Making a change
 
-| Command | Coverage |
+Edit the Worker in `release/src/` and the panel in `ui-prototype/`. The build generates the dashboard module and the files under `release/dist/`.
+
+```sh
+cd release
+npm ci
+npm run check
+```
+
+| If you changed | Also run |
 | --- | --- |
-| `npm run check` | Build, type checks, backend and client tests |
-| `node --import ./test/block-external-fetch.mjs --test test/doctor.test.mjs` | Focused preflight tests |
-| `npm run verify:release` | Local release checks including workerd, SQLite, fixture and browser flows |
-| `npm run test:matrix` | Browser engines after a build, with matching Playwright browsers installed |
-| `npm run release` | Verify, then package the verified inputs |
-| `npm run verify:package` | Rebuild and verify the extracted package, including dependency installation |
+| A panel flow | `npm run test:browser` after the build |
+| Layout, labels or keyboard navigation | `npm run test:a11y` and `npm run test:matrix -- --html dist/dashboard.html` |
+| Backups, locks or receipts | `npm run test:restore` and `npm run test:kv-recovery` |
+| Files included in the public ZIP | Update `scripts/public-files.json` and run `npm run source:index` after staging |
 
-The release browser checks use Edge by default. Set `BROWSER_CHANNEL` for another supported installed channel. Stop any demo on the selected loopback port first. Packaging requires Python 3 available as `python` or via `PYTHON`. A changed input requires fresh verification.
+See [local setup](docs/local.md) for browser requirements. Stop the demo before running the browser tests. Use fictional accounts and keep tokens, traces, local configuration and backups out of the diff.
 
-Describe test commands, failures and skipped checks. For UI work include desktop and narrow-screen images with fixtures and check keyboard navigation, RTL and mixed-direction labels. Exclude local configs, logs, credentials, generated bundles and account data.
+In your pull request, explain how to reproduce the old behavior, what changed and which checks you ran. If permissions or stored data changed, include the upgrade and rollback steps. Screenshots help with layout changes. Please check both writing directions and a narrow viewport.
 
-<div dir="rtl" lang="fa">
+## مشارکت به فارسی
 
-## مشارکت
+می‌توانید گزارش و درخواست ادغام را به فارسی بنویسید. برای بازتولید مشکل از [دموی محلی](docs/start.md#fa) استفاده کنید. نسخه، نقش کاربر، کاری که انجام دادید و نتیجه‌ای را که انتظار داشتید بنویسید. اگر موضوع به دسترسی یا افشای اطلاعات مربوط است، [خصوصی گزارش دهید](SECURITY.md).
 
-از [اجرای محلی](docs/local.fa.md) شروع کنید. کد ورکر در `release/src/` و رابط در `ui-prototype/` است. فایل تولیدشده را ویرایش نکنید. برای هر تغییر آزمون مرتبط بنویسید و اثر بر دسترسی، داده و بازیابی را توضیح دهید. فقط از دادهٔ ساختگی استفاده کنید.
-
-فرمان‌های جدول را پس از نصب از `release/` اجرا کنید. بررسی اصلی با `npm run check` و آزمون کامل محلی با `npm run verify:release` انجام می‌شود. پیش از آزمون، دمو را روی درگاه انتخابی ببندید. مرورگر پیش‌فرض Edge است. برای مرورگر نصب‌شدهٔ سازگار دیگر `BROWSER_CHANNEL` را تنظیم کنید. بسته‌بندی به پایتون ۳ نیاز دارد. پس از تغییر ورودی‌ها دوباره بررسی کنید.
-
-آزمون‌های اجراشده، ناموفق و اجرا‌نشده را اعلام کنید. تغییرات رابط را با صفحه‌کلید، متن راست‌به‌چپ و ترکیبی و نمایشگر کوچک بسنجید. تصاویر نمونه را بدون اطلاعات واقعی بفرستید. فایل تنظیمات محلی، گزارش خام و اسرار را حذف کنید. [گزارش امنیتی](SECURITY.md) را خصوصی بفرستید.
-
-</div>
+کد پنل در `ui-prototype/` و کد ربات و ورکر در `release/src/` است. تغییر را در کد اصلی انجام دهید و از پوشهٔ `release/` آزمون‌های جدول را اجرا کنید. اگر تستی اجرا نشد، دلیلش را بنویسید. برای تغییر ظاهری، یک تصویر باریک و یک تصویر دسکتاپ با دادهٔ ساختگی کافی است.

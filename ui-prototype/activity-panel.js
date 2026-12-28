@@ -61,7 +61,7 @@ function intakePanel() {
     ? '<p class="empty" role="status">در حال خواندن ورودی‌های ربات…</p>'
     : '<p class="empty">ورودی نیمه‌کاره‌ای نیست.</p>';
   return `<section class="panel" data-intake-panel>
-    <div class="panel-heading"><div><h2>ورودی‌های تلگرام</h2><p>بررسی پیام‌هایی که پردازششان کامل نشده است.</p></div></div>
+    <div class="panel-heading"><div><h2>ورودی‌های تلگرام</h2><p>پیام‌هایی که ربات هنوز پردازش نکرده یا پردازششان متوقف شده است.</p></div></div>
     ${error ? `<div class="section-feedback"><p role="alert">خواندن ورودی‌های تلگرام ممکن نشد.${rows.length ? ' آخرین دادهٔ دریافت‌شده نمایش داده می‌شود.' : ''}</p><button class="btn small" data-action="operations-retry"${state.operationsBusy ? ' disabled' : ''}>تلاش دوباره</button></div>` : ''}
     ${rows.length ? `<div class="table-wrap"><table><thead><tr><th>شناسه</th><th>نوع</th><th>وضعیت</th><th>زمان دریافت</th><th>اقدام</th></tr></thead>
     <tbody>${rows.map(i=>`<tr data-intake-status="${esc(i.status)}"><td><bdi>${text(String(i.id))}</bdi></td><td>${text(i.kind)}</td><td>${i.status==='done'?'<span class="badge">انجام‌شده</span>':i.status==='failed'?'<span class="badge danger">پردازش ناموفق</span>':'<span class="badge warn">نیمه‌کاره</span>'}${i.delivery==='failed'?' <span class="badge warn">ارسال پاسخ ناموفق</span>':''}</td>
@@ -69,7 +69,7 @@ function intakePanel() {
   </section>`;
 }
 const receiptFilters={all:'همهٔ رسیدها',unknown:'نامعلوم',pending:'در جریان',failed:'ناموفق',succeeded:'تکمیل‌شده'};
-const deliveryFilters={all:'همهٔ وضعیت‌های تحویل',retrying:'در صف تلاش',stopped:'ارسال متوقف',delivered:'تحویل تأییدشده',unconfirmed:'تأییدنشده'};
+const deliveryFilters={all:'همهٔ وضعیت‌های تحویل',retrying:'در انتظار ارسال مجدد',stopped:'ارسال متوقف',delivered:'تحویل تأییدشده',unconfirmed:'تأییدنشده'};
 const readFilters={unread:'خوانده‌نشده',read:'خوانده‌شده',all:'همه'};
 function reviewFilter(key,options) {
   const label={receipt:'وضعیت رسید',delivery:'وضعیت تحویل',receiptRead:'وضعیت خواندن رسید',warningRead:'وضعیت خواندن هشدار'}[key];
@@ -77,7 +77,7 @@ function reviewFilter(key,options) {
     ${Object.entries(options).map(([value,label])=>`<option value="${value}"${reviews[key]===value?' selected':''}>${label}</option>`).join('')}</select></span></label>`;
 }
 
-function operationsPage(){return `<div class="page-stack"><section class="panel" data-operations-panel><div class="panel-heading"><div><h2>رسیدهای عملیات</h2><p>برای بازکردن قفل یک نتیجهٔ نامعلوم، ابتدا رسید را استعلام کنید و سپس شناسهٔ دقیق عملیات را وارد کنید.</p></div><div class="review-filters">${reviewFilter('receipt',receiptFilters)}${reviewFilter('receiptRead',readFilters)}</div></div>
+function operationsPage(){return `<div class="page-stack"><section class="panel" data-operations-panel><div class="panel-heading"><div><h2>رسیدهای عملیات</h2><p>اول وضعیت رسید را بررسی کنید. اگر نتیجه هنوز نامعلوم است، برای باز کردن قفل شناسهٔ همان عملیات را وارد کنید.</p></div><div class="review-filters">${reviewFilter('receipt',receiptFilters)}${reviewFilter('receiptRead',readFilters)}</div></div>
   ${state.errors.operations ? `<div class="section-feedback"><p role="alert">${esc(state.errors.operations)}</p><button class="btn small" data-action="operations-retry"${state.operationsBusy?' disabled':''}>تلاش دوباره</button></div>` : ''}
   <div class="table-wrap"><table><thead><tr><th>عملیات</th><th>حساب / منبع</th><th>نتیجه</th><th>شواهد ارائه‌دهنده</th><th>شناسه</th><th>بررسی / تأیید</th></tr></thead><tbody>${state.receipts.filter(r=>matchesReadFilter(r,reviews.receiptRead)&&(reviews.receipt==='all'||
   (reviews.receipt==='pending'?['dispatching','accepted','pending'].includes(r.status):reviews.receipt===r.status))).map(r=>`<tr data-receipt-id="${esc(r.id)}" data-receipt-provider="${esc(r.providerId)}"><td>${text(auditNames[r.action]||r.action)}${r.param?' (<bdi>'+esc(r.param)+'</bdi>)':''}</td><td><bdi>${text(r.providerId)} / ${text(r.serverId)}</bdi></td><td>${statusBadge(r.status)}${r.reviewed?' <span class="badge neutral">تأییدشده</span>':''}</td><td>${reconciliationSummary(r.reconciliation)}</td><td><bdi>${esc(r.id)}</bdi></td><td><div class="row" style="gap:6px"><button class="btn small" data-action="receipt" data-receipt-key="${esc(receiptIdentity(r))}">استعلام رسید</button>${markReadButton(r)}${r.status==='unknown'&&!r.reviewed&&canMutate()?`<button class="btn small" data-action="prepare-ack" data-receipt-key="${esc(receiptIdentity(r))}" ${r.reconciliation?.reviewReady?'':'disabled'} title="پس از استعلام موفق و بررسی شواهد فعال می‌شود">تأیید و بازکردن قفل</button>`:''}</div></td></tr>`).join('')||`<tr><td colspan="6">${state.errors.operations?'وضعیت رسیدها نامعلوم است.':state.loaded.has('operations')?(state.receipts.length?'رسیدی با این فیلتر نیست.':'رسیدی ثبت نشده است.'):'در حال خواندن رسیدها…'}</td></tr>`}</tbody></table></div></section><section class="panel"><div class="panel-heading"><div><h2>Audit دریافتی</h2><p>Audit ثبت رویداد است، نه اثبات تکمیل عملیات.</p></div></div><div class="table-wrap"><table><thead><tr><th>رویداد</th><th>منبع</th><th>ارائه‌دهنده</th><th>جزئیات</th><th>زمان</th></tr></thead><tbody>${state.audit.map(a=>`<tr><td>${text(auditNames[a.a]||a.a)}</td><td><bdi>${text(a.id)}</bdi></td><td>${text(a.p)}</td><td>${text(a.to)}</td><td><bdi>${text(a.t)}</bdi></td></tr>`).join('')||'<tr><td colspan="5">رویدادی دریافت نشده است.</td></tr>'}</tbody></table></div></section>${intakePanel()}</div>`;}
@@ -121,7 +121,7 @@ function deliverySummary(notification) {
   const attempts=knownNumber(delivery.attempts);
   const next=knownNumber(delivery.nextAttemptAt);
   const status=deliveryState(delivery);
-  const labels={stopped:'ارسال متوقف شد',delivered:'تحویل در دست‌کم یک کانال',retrying:'در صف تلاش دوباره',unconfirmed:'تحویل تأیید نشده'};
+  const labels={stopped:'ارسال متوقف شد',delivered:'تحویل در دست‌کم یک کانال',retrying:'در انتظار ارسال مجدد دوباره',unconfirmed:'تحویل تأیید نشده'};
   const reasons={'attempts-exhausted':'سقف تلاش','sends-unacked-limit':'سقف ارسال بدون تأیید','permanent':'رد دائمی مقصد','provider-removed':'حساب حذف‌شده'};
   const reason=status==='stopped' && Object.hasOwn(reasons,delivery.reason) ? reasons[delivery.reason] : '';
   return `<div class="delivery-summary" data-delivery-state="${status}"><span class="badge ${status==='delivered'?'':status==='unconfirmed'?'neutral':'warn'}">${labels[status]}</span>

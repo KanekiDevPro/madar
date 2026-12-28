@@ -111,7 +111,7 @@ export function snapshotList(state,esc,fa,restore=false){
   ].filter(Boolean).join(' · ')||'—';
   return warning+`<div class="table-wrap"><table><thead><tr><th>نام / شناسه</th><th>وضعیت نسخه</th><th>حجم / دیسک</th><th>زمان ایجاد</th><th>بررسی بازیابی</th></tr></thead>
     <tbody>${state.items.map(sn=>`<tr><td><bdi>${esc(sn.name||'—')}</bdi><br><bdi>${esc(sn.id??'—')}</bdi></td>
-    <td>${Object.hasOwn(labels,sn.status)?labels[sn.status]:'نامشخص'}</td><td><bdi>${size(sn)}</bdi></td>
+    <td>${Object.hasOwn(labels,sn.status)?labels[sn.status]:'نامشخص'}</td><td><bdi class="detail-label">${size(sn)}</bdi></td>
     <td><bdi>${esc(sn.created_at||'—')}</bdi></td>
     <td>${sn.status==='available'&&sn.id!=null?`<details><summary>پیش از بازیابی</summary>
       ${sn.volumeId?`<p>دیسک مبدأ <bdi>${esc(sn.volumeId)}</bdi></p>`:''}

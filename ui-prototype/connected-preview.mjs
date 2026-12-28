@@ -31,7 +31,7 @@ const mf=new Miniflare(convertV4MiniflareOptions({modules:true,scriptPath:artifa
  throw new Error('Unlisted fixture path: '+url.pathname);
 }}));
 const kv=await mf.getKVNamespace('KV');
-await kv.put('providers_123',JSON.stringify([{id:'dc_local',type:'do',name:'DigitalOcean — fixture محلی',token:'local-fixture-token'}]));
+await kv.put('providers_123',JSON.stringify([{id:'dc_local',type:'do',name:demo?'DigitalOcean · Demo':'DigitalOcean — fixture محلی',token:'local-fixture-token'}]));
 await kv.put('account_scope_'+createHash('sha256').update('local-fixture-token').digest('hex'),'local-fixture-team');
 await kv.put('catalog5_do_dc_local',JSON.stringify({regions:[{s:'fra1',n:'Frankfurt'}],sizes:[{s:'s-1vcpu-1gb',n:'Basic 1GB',p:6,ph:.009,rg:['fra1']}],images:[{s:'ubuntu-24-04-x64',n:'Ubuntu 24.04'}]}));
 await kv.put('audit_123',JSON.stringify([{a:'snapshot',id:'42',p:'do',to:'fixture',t:'2026-10-12T00:00:00Z'}]));

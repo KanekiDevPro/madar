@@ -17,7 +17,7 @@ class PublicationTests(unittest.TestCase):
         self.script = scripts / "source-zip.py"
         shutil.copyfile(Path(__file__).resolve().parents[1]/"scripts/source-zip.py", self.script)
         (scripts/"public-files.json").write_text(json.dumps(["README.md","release/package.json"]))
-        (self.root/"release/package.json").write_text('{"version":"1.0.0-rc.5"}')
+        (self.root/"release/package.json").write_text('{"version":"1.0.0"}')
         self.doc = self.root/"README.md"
         self.doc.write_text("public")
         self.git("init","-q","--template=")
@@ -31,6 +31,15 @@ class PublicationTests(unittest.TestCase):
                                 capture_output=True,text=True)
         self.assertEqual(result.returncode==0,expected,result.stderr)
         self.assertFalse(list(self.root.glob("*.zip")))
+
+    def test_reject_unreviewed_video(self):
+        images=self.root/"docs/images"
+        images.mkdir(parents=True)
+        (images/"tour.mp4").write_bytes(b"unreviewed")
+        (self.root/"release/scripts/public-files.json").write_text(json.dumps(
+            ["README.md","docs/images/tour.mp4","release/package.json"]))
+        self.git("add","docs/images/tour.mp4")
+        self.check_index(False)
 
     def test_clean_index(self):
         self.check_index(True)

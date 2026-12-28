@@ -9,16 +9,19 @@ npm run setup -- --installed
 npm run release
 npm run test:a11y
 npm run test:matrix -- --html dist/dashboard.html
+npm run test:kv-recovery
 npm run verify:package
+python test/public-source.py
+npm run source:index
 npm run source:zip
 ```
 
 See the [independent review and recovery checklist](validation.md). The engine matrix needs Chromium, Firefox and WebKit. Run `npx --no-install playwright install chromium firefox webkit` separately on a machine authorized to download them. See [local requirements](local.md). Use a current vulnerability database and a clean Linux runner for the final review. Cached npm results do not establish current advisory status.
 
-1. For version changes update `release/package.json`, both root version entries in `release/package-lock.json`, `release/src/version.js`, the two README badges and the [change log](../CHANGELOG.md). Use x.y.z or x.y.z-beta.N, alpha.N or rc.N. Run the checks before creating any tag.
+1. For version changes update `release/package.json`, both root version entries in `release/package-lock.json`, `release/src/version.js`, and the [change log](../CHANGELOG.md). Use x.y.z or x.y.z-beta.N, alpha.N or rc.N. Run the checks before creating any tag.
 2. Review every entry in [public-files.json](../release/scripts/public-files.json) and check any additions against the source tree. Only listed paths are included. Tests contain synthetic AWS example IDs and a bare, invalid key heading. The built-in pattern scan is limited. Review media, names, sample credentials, historical reports and third-party terms manually.
 3. `source:zip` writes `madar-VERSION-source.zip` in the checkout root and refuses to overwrite an existing archive. Keep prior versions separately. Compare the printed SHA-256 and extracted files. Rebuild from the extracted `madar/release/` directory. Byte equality for ZIP files assumes the same Python and compression versions. The internal verification package includes generated files and local evidence. Keep that package private.
-4. The badges describe local checks. Check hosted CI, private reporting, [pilot feedback](pilot.md) and independent review separately. Neither packaging command creates a Git tag, contacts providers to change resources, deploys or publishes a release.
+4. The README badges follow main and the latest GitHub release, including previews. They cannot verify an unpublished checkout. Review the demo video before updating its SHA-256 in the source packager. Check hosted CI, private reporting, [pilot feedback](pilot.md) and independent review separately. Neither packaging command creates a Git tag, contacts providers to change resources, deploys or publishes a release.
 
 <div dir="rtl" lang="fa">
 

@@ -13,3 +13,24 @@ test('restart alarm records unknown and retries a transient Telegram failure wit
  await restarted.alarm();assert.equal(f.data.get('operation:cut').notification.delivered,true);await restarted.alarm();assert.equal(calls,2);
  const foreign=await restarted.fetch(new Request('https://control/',{method:'POST',body:JSON.stringify({op:'warnings',userId:'456'})})).then(r=>r.json());assert.deepEqual(foreign.warnings,[]);
 });
+
+test('delivery respects each chat language, falls back on KV failure and leaves evidence intact', async t => {
+  const {warningText,uncertainOperation}=await import('../src/operation-messages.js');
+  const f=fixture(), messages=new Map();
+  f.data.set('lease:create',{until:Date.now()-1,dispatched:true,operationId:'cut'});
+  f.data.set('operation:cut',{id:'cut',serverId:'create',userId:'123',state:'dispatching',steps:[{state:'dispatching'}],warning:uncertainOperation('create')});
+  t.mock.method(globalThis,'fetch',async(url,opts)=>{
+    const {chat_id,text}=JSON.parse(opts.body);
+    messages.set(String(chat_id),text);
+    return Response.json({ok:true,result:{message_id:1}});
+  });
+  const KV={async get(key){if(key==='bot-language:456')return 'en';throw Error('unavailable')}};
+  const service=new ControlPlane(f.state,{BOT_TOKEN:'fixture',DELIVERY_CHAT_IDS:'456,123',KV});
+  await service.alarm();
+  await service.alarm();
+  assert.equal(globalThis.fetch.mock.callCount(),2);
+  assert.match(messages.get('123'),/ساخت سرور.*\nرسید: cut/);
+  assert.match(messages.get('456'),/Creation is unconfirmed.*\nReceipt: cut/);
+  assert.doesNotMatch(messages.get('456'),/Server ID|[\u0600-\u06ff]/);
+  assert.equal(warningText('Custom message','create',true),'Custom message');
+});

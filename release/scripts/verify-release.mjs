@@ -26,6 +26,7 @@ try{
  delete process.env.MADAR_BACKUP_DRILL_REPORT;
  await run('client-tests',['--import','./test/block-external-fetch.mjs','--test','../ui-prototype/overview-visuals.test.mjs','../ui-prototype/panel-format.test.mjs','../ui-prototype/panel-locale.test.mjs','../ui-prototype/api-client.test.mjs','../ui-prototype/resource-review.test.mjs','../ui-prototype/observation.test.mjs','../ui-prototype/network-review.test.mjs','../ui-prototype/server-insights.test.mjs','../ui-prototype/panel-insights.test.mjs']);
  await run('runtime-core',['test/runtime.mjs']);
+ await run('runtime-restore',['test/restore-drill.mjs']);
  await run('runtime-madar',['../ui-prototype/connected-runtime-test.mjs']);
  await run('runtime-traffic',['../ui-prototype/traffic-runtime-test.mjs']);
  // Never reuse a server of unknown provenance for release verification.

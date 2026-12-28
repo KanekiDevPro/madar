@@ -15,6 +15,11 @@ assert(engines.length && engines.every(engine => validEngines.includes(engine)),
 const fleetSize = Number(process.env.MADAR_MATRIX_FLEET_SIZE || 0);
 assert(Number.isInteger(fleetSize) && (fleetSize === 0 || (fleetSize >= 100 && fleetSize <= 5000)), 'MADAR_MATRIX_FLEET_SIZE must be 0 or an integer from 100 to 5000');
 
+// Slow, isolated runners can split cases. Default runs always use the entire suite.
+const shard = process.env.MADAR_MATRIX_SHARD ?? '1/1';
+const [part, parts] = shard.split('/').map(Number);
+assert(/^[1-9]\d*\/[1-9]\d*$/.test(shard) && part <= parts && parts <= 10, 'Invalid MADAR_MATRIX_SHARD, expected i/n with 1 <= i <= n <= 10');
+const slow = process.env.MADAR_MATRIX_SLOW === '1';
 const artifactPath = values.html ?? process.env.MADAR_PANEL_HTML;
 const artifact = artifactPath ? resolve(artifactPath) : fileURLToPath(new URL('./connected-dist/dashboard.html', import.meta.url));
 const html = await readFile(artifact, 'utf8');
@@ -235,7 +240,7 @@ async function firstVisit(page,fixture,width){
   await page.goto(origin);
   // Cold WebKit can still be laying out the RTL page when the button first appears.
   const openLogin=async()=>{
-    await loginButton(page).click({timeout:15000});
+    await loginButton(page).click({timeout:slow ? 150000 : 15000});
     await authDialog(page).waitFor({state:'visible'});
     await page.evaluate(async()=>{await document.fonts.ready;});
   };
@@ -351,7 +356,10 @@ async function viewerReadsAndErrors(page, fixture) {
   await page.keyboard.press('t');
   assert.equal(await page.locator('html').getAttribute('data-theme'), 'dark');
   assert.equal(await page.locator('#palette-dialog, [data-action="palette"]').count(), 0);
-  await serverLink(page, 'matrix-second').click();
+  // WebKit can keep focus on the page landmark when a card is tapped.
+  await page.locator('#main').focus();
+  const opener = serverLink(page, 'matrix-second');
+  await opener.click();
   const detail = page.locator('#detail-dialog');
   await detail.getByRole('heading', { name: 'matrix-second' }).waitFor();
   assert.equal(await detail.locator('[data-verb="shutdown"]').isDisabled(), true);
@@ -364,6 +372,7 @@ async function viewerReadsAndErrors(page, fixture) {
   assert.equal(snapshot.idempotency, undefined);
   await page.keyboard.press('Escape');
   await detail.waitFor({ state: 'hidden' });
+  await opener.and(page.locator(':focus')).waitFor({ state: 'attached' });
 
   fixture.recordedFailure = true;
   await refreshButton(page).click();
@@ -486,7 +495,7 @@ async function scenario(browser, name, width, run, inventory) {
   try {
     fixture = await installFixture(context, inventory);
     const page = await context.newPage();
-    page.setDefaultTimeout(6000);
+    page.setDefaultTimeout(slow ? 150000 : 6000);
     const runtimeErrors = [];
     page.on('pageerror', error => runtimeErrors.push(error.message));
     await page.addInitScript(() => {
@@ -516,16 +525,23 @@ function failed(name, error, details = {}) {
 async function runEngine(engine) {
   let browser;
   try {
-    browser = await playwright[engine].launch({headless:true,...(engine==='chromium'&&process.env.MADAR_CHROMIUM_PATH?{executablePath:process.env.MADAR_CHROMIUM_PATH}:{})});
+    browser = await playwright[engine].launch({...(slow ? {timeout:240000} : {}),headless:true,...(engine==='chromium'&&process.env.MADAR_CHROMIUM_PATH?{executablePath:process.env.MADAR_CHROMIUM_PATH}:{})});
     const cases = [];
-    for(const width of [320,640])cases.push(await scenario(browser,'first-visit-reopen',width,firstVisit,[]));
-    for (const width of widths) cases.push(await scenario(browser, 'responsive-light-dark', width, responsive));
-    cases.push(await scenario(browser, 'viewer-reads-keyboard-errors', 390, viewerReadsAndErrors));
-    cases.push(await scenario(browser, 'admin-bootstrap-cancel-idempotency', 1440, adminOperationsAndBootstrap));
+    let index = 0;
+    const run = async (...args) => {
+      if (index++ % parts !== part - 1) return;
+      const result = await scenario(browser, ...args);
+      cases.push(result);
+      if (slow) console.error(engine, result.name, result.width, result.status);
+    };
+    for(const width of [320,640])await run('first-visit-reopen',width,firstVisit,[]);
+    for (const width of widths) await run('responsive-light-dark', width, responsive);
+    await run('viewer-reads-keyboard-errors', 390, viewerReadsAndErrors);
+    await run('admin-bootstrap-cancel-idempotency', 1440, adminOperationsAndBootstrap);
     if (fleetSize) {
       const inventory = [sample, ...Array.from({ length: fleetSize - 1 }, (_, index) =>
         ({ ...sample, id: String(100 + index), name: fleetName(index + 1) }))];
-      cases.push(await scenario(browser, 'large-fleet-timing', 1440, fleetSmoke, inventory));
+      await run('large-fleet-timing', 1440, fleetSmoke, inventory);
     }
     return { engine, cases };
   } catch (error) {
@@ -540,5 +556,5 @@ const results = [];
 for (const engine of engines) results.push(await runEngine(engine));
 const cases = results.flatMap(result => result.cases);
 const passed = cases.filter(result => result.status === 'passed').length;
-console.log(JSON.stringify({ artifact, scriptHash, passed, failed: cases.length - passed, results }, null, 2));
+console.log(JSON.stringify({ artifact, scriptHash, shard, passed, failed: cases.length - passed, results }, null, 2));
 if (passed !== cases.length) process.exitCode = 1;

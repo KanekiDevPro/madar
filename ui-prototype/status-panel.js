@@ -10,14 +10,20 @@ function entryLoading(label){
   return `<section class="panel entry-loading"><p role="status">${label}</p><div class="entry-placeholders" aria-hidden="true"><i></i><i></i><i></i></div></section>`;
 }
 function loginPage(){return `<section class="panel settings-panel login-panel"><div class="row">${icon('shield')}<h2>ورود به فضای کاری</h2></div><p class="help-text">با رمز یک‌بارمصرف ربات تلگرام یا رمز پنل وارد شوید. با بارگذاری دوبارهٔ صفحه، ورود مجدد لازم است.</p><button class="btn primary" data-action="login">ورود به پنل</button> <button type="button" class="btn" data-guide>راهنمای شروع</button>${fixture?'<div class="demo-warning">برای پیش‌نمایش محلی: رمز مدیر <bdi>local-admin</bdi> و مشاهده‌گر <bdi>local-viewer</bdi> ساختگی هستند.</div>':''}</section>`;}
-/** @param {string} label @param {string} value @param {string} unit @param {string} footer */function metric(label,value,unit,footer){return `<article class="metric"><div class="metric-top">${icon(({'سرورهای روشن':'server','مصرف گزارش‌شده':'wallet','ترافیک مشاهده‌شده':'chart','هشدارهای عملیات':'bell'})[label])}${label}</div><div class="metric-value"><bdi>${value}</bdi>${unit?`<small><bdi>${unit}</bdi></small>`:''}</div><div class="metric-foot">${footer}</div></article>`;}
+/** @param {string} label @param {string} value @param {string} unit @param {string} footer */function metric(label,value,unit,footer){return `<article class="metric"><div class="metric-top">${icon(({'سرورهای روشن':'server','هزینهٔ این دوره':'wallet','ترافیک مشاهده‌شده':'chart','هشدارهای عملیات':'bell'})[label])}${label}</div><div class="metric-value"><bdi>${value}</bdi>${unit?`<small><bdi>${unit}</bdi></small>`:''}</div><div class="metric-foot">${footer}</div></article>`;}
 function comparableAggregate() {
   const result=state.billing?.aggregate;
   const accounts=Array.isArray(state.billing?.accounts)?state.billing.accounts.filter(a=>knownNumber(a.mtdUsage)!=null):[];
   if (!accounts.length || result?.comparablePeriods===false || !comparableBillingPeriods(accounts)) return null;
   return accounts.every(a=>a.currency===result?.currency) ? result : null;
 }
-function metrics(){const known=state.servers.filter(s=>s.traffic!=null&&s.traffic>=0),sum=known.reduce((n,s)=>n+s.traffic,0),agg=state.errors.billing?null:comparableAggregate();return `<section class="metrics">${metric('سرورهای روشن',state.loaded.has('servers')?fa(state.servers.filter(s=>s.status==='active').length):'—','از '+fa(state.servers.length)+' سرور',state.partial.length?'فهرست ناقص':'وضعیت گزارش‌شده توسط ارائه‌دهنده')}${metric('مصرف گزارش‌شده',agg?.comparablePeriods!==false?money(agg?.value,agg?.currency||'USD'):'—','',agg?.partial?'جمع ناقص؛ بخشی از داده موجود نیست':'مصرف حساب‌ها در دورهٔ مالی')}${metric('ترافیک مشاهده‌شده',known.length?fa(sum):'—','GiB',fa(known.length)+' از '+fa(state.servers.length)+' منبع · جمع جزئی')}${metric('هشدارهای عملیات',state.loaded.has('servers')&&!state.errors.warnings&&!state.errors.servers?fa(unreadWarnings().length):'—','مورد',state.errors.warnings||state.errors.servers?'دریافت کامل نشد':'هشدارهای باز در فهرست')}</section>`;}
+function costNote(total) {
+  if (state.errors.billing) return 'دریافت هزینه‌ها ناموفق بود';
+  if (!state.billing) return 'هزینه‌ها هنوز دریافت نشده‌اند';
+  if (!total || knownNumber(total.value) == null) return 'هزینه‌ها قابل جمع نیستند';
+  return total.partial ? 'فقط حساب‌های دارای داده' : 'جمع هزینهٔ حساب‌ها';
+}
+function metrics(){const known=state.servers.filter(s=>s.traffic!=null&&s.traffic>=0),sum=known.reduce((n,s)=>n+s.traffic,0),agg=state.errors.billing?null:comparableAggregate();return `<section class="metrics">${metric('سرورهای روشن',state.loaded.has('servers')?fa(state.servers.filter(s=>s.status==='active').length):'—','از '+fa(state.servers.length)+' سرور',state.partial.length?'فهرست ناقص':'طبق گزارش دیتاسنتر')}${metric('هزینهٔ این دوره',agg?money(agg.value,agg?.currency||'USD'):'—','',costNote(agg))}${metric('ترافیک مشاهده‌شده',known.length?fa(sum):'—','GiB',fa(known.length)+' از '+fa(state.servers.length)+' منبع · جمع جزئی')}${metric('هشدارهای عملیات',state.loaded.has('servers')&&!state.errors.warnings&&!state.errors.servers?fa(unreadWarnings().length):'—','مورد',state.errors.warnings||state.errors.servers?'دریافت کامل نشد':'هشدار خوانده‌نشده')}</section>`;}
 function priorityReview() {
   const warnings=unreadWarnings();
   if (!warnings.length) return '';
@@ -75,7 +81,7 @@ function overviewStatus() {
       <div class="metric-foot">${connections?'اتصال ثبت‌شده':inventoryLabel}</div>
     </article>
     <article class="metric">
-      <div class="metric-top">${icon('clock')}آخرین دریافت سرورها</div>
+      <div class="metric-top">${icon('clock')}آخرین همگام‌سازی</div>
       <div class="metric-value sync-state">${inventoryLabel}</div>
       <div class="metric-foot">${timestamp(state.inventoryAt)}</div>
     </article>

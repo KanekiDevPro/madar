@@ -75,3 +75,26 @@ test('one result and other singular counters keep the number and language',()=>{
   ['· 1 منبع دریافت‌شده','· 1 resource'],['1 از 1 منبع · جمع جزئی','1 of 1 resource · partial sum']
  ])assert.equal(translateLabel(label),expected,label);
 });
+
+test('the overview distinguishes unloaded fees, unavailable totals and failures',()=>{
+  const labels=['هزینه‌ها هنوز دریافت نشده‌اند','دریافت هزینه‌ها ناموفق بود','هزینه‌ها قابل جمع نیستند','فقط حساب‌های دارای داده','در انتظار ارسال مجدد','آخرین همگام‌سازی','هزینهٔ این دوره'];
+  const translated=labels.map(label=>translateLabel(label,'en'));
+  assert.equal(new Set(translated).size,labels.length);
+  for(const text of translated) assert.doesNotMatch(text,/[\u0600-\u06ff]/);
+});
+
+test('English names cover controls a screen reader encounters in the fleet and forms',()=>{
+  const labels=['ارائه‌دهندهٔ ابری','انتخاب','برای رد یا ارجاع الزامی است','بستن بازگردانی ترجیحات',
+    'بستن جزئیات','بستن ذخیرهٔ نما','بستن ساخت','بستن مدیریت نماها','جست‌وجو','جست‌وجوی فهرست سرورها',
+    'فهرست سرورها','قدر مطلق مقدار نسبت به بیشترین مشاهده در دوره','مقایسهٔ پلن‌ها در منطقهٔ انتخابی',
+    'نام توزیع یا نسخه','نماهای ذخیره‌شده','نمای کارتی','همان فیلتر فعلی صفحه',
+    'هیچ ترجیحی در Worker ذخیره نشده است','وضعیت مالی حساب‌ها','چیدمان فهرست'];
+  for (const label of labels) assert.doesNotMatch(translateLabel(label),/[\u0600-\u06ff]/,label);
+  assert.equal(translateLabel('انتخاب atlas-$&-۱۲'),'Select atlas-$&-۱۲');
+  assert.equal(translateLabel('12 GB · حداقل 25 GB'),'12 GB · Minimum 25 GB');
+  assert.equal(translateLabel('ظرفیت دیسک مقصد (GiB)'),'Target disk capacity (GiB)');
+  assert.equal(translateLabel('برای این سرور رسیدی ثبت نشده است.'),'No receipts have been recorded for this server.');
+  assert.equal(translateLabel('رسید op-42'),'Receipt op-42');
+  assert.equal(translateLabel('زمان ایجاد'),'Created');
+  assert.equal(translateLabel('ایجاد'),'Create');
+});
