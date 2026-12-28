@@ -5,7 +5,7 @@ import {createHash} from 'node:crypto';
 import assert from 'node:assert/strict';
 export const projectRoot=path.resolve(path.dirname(fileURLToPath(import.meta.url)),'../..');
 export const sha=bytes=>createHash('sha256').update(bytes).digest('hex');
-export const requiredChecks=['build','backend-types','ui-types','backend-tests','client-tests','runtime-core','runtime-madar','runtime-traffic','browser-madar','browser-stability','browser-bulk','browser-workspace','browser-mobile'];
+export const requiredChecks=['build','backend-types','ui-types','backend-tests','client-tests','runtime-core','runtime-restore','runtime-madar','runtime-traffic','browser-madar','browser-stability','browser-bulk','browser-workspace','browser-mobile'];
 export const reports=['release/runtime-results.json','release/backup-drill.json','ui-prototype/connected-runtime-results.json','ui-prototype/traffic-runtime-results.json','ui-prototype/connected-browser-results.json','ui-prototype/stability-browser-results.json'];
 export const outputs=['release/dist/managedatacenter.mjs','release/dist/managedatacenter.txt','release/dist/deploy/worker.mjs','release/dist/dashboard.html'];
 export async function sourcePaths(root=projectRoot){

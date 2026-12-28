@@ -1,21 +1,13 @@
-Report sensitive issues privately as described in SECURITY.md before opening a pull request.
+<!-- English or فارسی. For sensitive findings, see SECURITY.md before opening a public PR. -->
 
-موارد امنیتی را پیش از ایجاد درخواست ادغام، طبق راهنمای SECURITY.md به‌صورت خصوصی گزارش کنید.
+## What changed and why? / چه چیزی تغییر کرد و چرا؟
 
-## Change and scope
+<!-- Describe one user-visible example or a specific failure the change prevents. -->
 
-## Checks and limitations
+## How did you check it? / چطور بررسی کردید؟
 
-- [ ] Used only fixtures, with no cloud changes or secrets
-- [ ] Reviewed authorization, receipts, backup and rollback implications
-- [ ] Checked relevant RTL, LTR, keyboard and narrow layouts
-- [ ] Described tests run and any failures or gaps
+<!-- List commands, results and anything you could not verify. Use fictional data in screenshots. -->
 
-## Verification evidence
+## Upgrade notes, if needed / نکات ارتقا
 
-Give the commands, fixture role and expected result. Explain any skipped browser or provider. For UI changes include redacted examples in both directions. Do not upload raw archives or credentials.
-
-- [ ] Updated documentation and checked sample configuration
-- [ ] Compared permission and retry behavior before and after
-- [ ] Described a rollback or explained why it is unnecessary
-- [ ] Reviewed new public files in `release/scripts/public-files.json` and ran `npm run source:zip`
+<!-- For permissions, stored data or provider changes, include the effect on existing installations and a way back. -->

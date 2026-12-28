@@ -1,6 +1,6 @@
 # Madar · Local walkthrough
 
-[Local demo · نمایش آزمایشی](images/demo.webm)
+[Find a server by IP · جست‌وجوی سرور با IP](images/tour.mp4) · [Earlier bot and panel demo](images/demo.webm)
 
 <div lang="fa" dir="rtl">
 
@@ -34,7 +34,7 @@ npm run demo
 
 ### 3. جست‌وجو و خروج
 
-در «سرورها» عبارت `atlas-api` را جست‌وجو کنید. منطقهٔ فرانکفورت و جزئیات را بررسی کنید. با Escape پنجره را ببندید. از تنظیمات خارج شوید. برای مقایسهٔ سطح دسترسی می‌توانید با `local-admin` وارد شوید. پس از پایان در ترمینال Ctrl+C بزنید.
+در «سرورها» نام `atlas-api` یا IP سرور، `192.0.2.42`، را جست‌وجو کنید. عددهای فارسی هم پذیرفته می‌شوند. منطقهٔ فرانکفورت و جزئیات را بررسی کنید. با Escape پنجره را ببندید. از تنظیمات خارج شوید. برای مقایسهٔ سطح دسترسی می‌توانید با `local-admin` وارد شوید. پس از پایان در ترمینال Ctrl+C بزنید.
 
 ![نتیجهٔ جست‌وجوی سرور نمونه](images/find.png)
 
@@ -51,3 +51,9 @@ Run the commands above in a complete source checkout with Node.js 22.19+ and an 
 3. Find `atlas-api` in Servers and check Frankfurt. Press Escape to close the details. Sign out in Settings. Compare the controls with `local-admin` if needed. Stop the demo with Ctrl+C.
 
 [Troubleshooting](local.md) · [Operator guide](operations.md) · [Private pilot](pilot.md)
+
+## Screens from the local demo
+
+[Desktop](images/overview.png) · [Mobile](images/mobile-home.png) · [English](images/english.png) · [Light theme](images/light.png) · [Servers](images/fleet.png)
+
+The recording uses the demo account. The server history is empty because no operation was submitted.

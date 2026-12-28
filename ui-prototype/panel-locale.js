@@ -158,6 +158,35 @@ const phrases = new Map(Object.entries({
   "و مشاهده‌گر": "and viewer password",
   "ساختگی هستند.": "are simulated.",
   "جمع ناقص؛ بخشی از داده موجود نیست": "Partial sum · Some data is missing",
+  "هزینه‌ها هنوز دریافت نشده‌اند": "Costs have not been loaded yet",
+  "دریافت هزینه‌ها ناموفق بود": "Could not load costs",
+  "هزینه‌ها قابل جمع نیستند": "No comparable total available",
+  "فقط حساب‌های دارای داده": "Only accounts with data",
+  "وضعیت همین عملیات را با /receipt یا از پنل وب استعلام کنید.": "Check this operation with /receipt or in the panel.",
+  "قفل هنوز باز نشده است. وضعیت همین عملیات را با /receipt یا از پنل وب استعلام کنید.": "This operation is still locked. Check it with /receipt or in the panel.",
+  "ارائه‌دهندهٔ ابری": "Cloud provider",
+  "انتخاب": "Select",
+  "برای رد یا ارجاع الزامی است": "Required to reject or reassign a request",
+  "بستن بازگردانی ترجیحات": "Close preference reset",
+  "بستن جزئیات": "Close server details",
+  "بستن ذخیرهٔ نما": "Close save view dialog",
+  "بستن ساخت": "Close server creation",
+  "بستن مدیریت نماها": "Close view manager",
+  "جست‌وجو": "Search",
+  "جست‌وجوی فهرست سرورها": "Search the server list",
+  "فهرست سرورها": "Server list",
+  "قدر مطلق مقدار نسبت به بیشترین مشاهده در دوره": "Absolute value compared with the largest reading in this period",
+  "مقایسهٔ پلن‌ها در منطقهٔ انتخابی": "Compare plans in the selected region",
+  "نام توزیع یا نسخه": "Distribution name or version",
+  "نماهای ذخیره‌شده": "Saved views",
+  "نمای کارتی": "Card view",
+  "همان فیلتر فعلی صفحه": "Use the current page filter",
+  "هیچ ترجیحی در Worker ذخیره نشده است": "No preferences have been saved on the Worker",
+  "وضعیت مالی حساب‌ها": "Account balances and costs",
+  "چیدمان فهرست": "List layout",
+  "برای این سرور رسیدی ثبت نشده است.": "No receipts have been recorded for this server.",
+  "ظرفیت دیسک مقصد (GB)": "Target disk capacity (GB)",
+  "ظرفیت دیسک مقصد (GiB)": "Target disk capacity (GiB)",
   "منبع · جمع جزئی": "sources · Partial sum",
   "خواندن وضعیت بکاپ ممکن نشد.": "Could not read backup status.",
   "وضعیت بکاپ برای همهٔ حساب‌ها قابل بررسی نبود.": "Could not check backup status for all accounts.",
@@ -390,7 +419,7 @@ const phrases = new Map(Object.entries({
   "خواندن رسید ناموفق بود.": "Could not read receipt.",
   "ارسال متوقف شد": "Delivery stopped",
   "تحویل در دست‌کم یک کانال": "Delivered on at least one channel",
-  "در صف تلاش دوباره": "Queued for retry",
+  "در انتظار ارسال مجدد دوباره": "Queued for retry",
   "سقف تلاش": "Attempt limit",
   "سقف ارسال بدون تأیید": "Unconfirmed delivery limit",
   "رد دائمی مقصد": "Destination permanently rejected",
@@ -821,6 +850,8 @@ const phrases = new Map(Object.entries({
   "است. فایل را خودتان به دستگاهی که پنل روی آن باز است منتقل کنید.": ". Transfer the file manually to the panel device.",
   "برای ثبت پیوسته در یک پوشهٔ خصوصی نام فایلی تازه انتخاب کنید. تا توقف با": "Choose a new filename in a private directory. Stop with",
   "گزینهٔ": "Option",
+  "نتیجهٔ عملیات هنوز تأیید نشده است. سرور ممکن است روشن یا خاموش باشد. پیش از تکرار، رسید و وضعیت سرور را در دیتاسنتر بررسی کنید.": "The outcome is unconfirmed. Check the receipt and the server’s power state in the provider console before retrying.",
+  "ساخت سرور هنوز تأیید نشده است. برای جلوگیری از ساخت سرور تکراری، ابتدا رسید و فهرست سرورهای همین حساب را بررسی کنید.": "Creation is unconfirmed. To avoid a duplicate, check the receipt and this account’s server list first.",
   "تکمیل عملیات هنوز تأیید نشده است. این هشدار به معنی خاموش بودن سرور نیست. پیش از تکرار عملیات، رسید و وضعیت سرور را در دیتاسنتر بررسی کنید.": "Completion unconfirmed. This does not imply downtime. Check the receipt and provider state before retrying.",
   "تکمیل ساخت سرور هنوز تأیید نشده است. برای جلوگیری از ساخت سرور تکراری، ابتدا رسید و فهرست سرورها را در دیتاسنتر بررسی کنید.": "Creation unconfirmed. Check the receipt and provider inventory first to avoid duplicates.",
   "نتیجهٔ عملیات نامعلوم است. پیش از تکرار، رسید و وضعیت دیتاسنتر را بررسی کنید.": "Outcome unknown. Check the receipt and provider before retrying.",
@@ -1040,8 +1071,8 @@ const phrases = new Map(Object.entries({
  'رفتن به محتوای اصلی':'Skip to main content','سرور دریافت‌شده':'Servers listed','حساب متصل':'Accounts','سرور روشن':'Online','نما':'View','ترجیحات پیش‌فرض · ذخیره‌نشده':'Default · unsaved','انتخاب همهٔ نتیجه‌ها':'Select all results','جستجو و فیلتر منابع متصل':'Search and filter connected resources','نام / حساب':'Name / account','مصرف و ماندهٔ حساب‌ها':'Usage and balances','بازه و زمان دریافت کنار رقم هر حساب نمایش داده می‌شود.':'Each account shows the period and last update.','دریافت مالی':'Refresh costs','مصرف دوره':'Period usage','پیش‌بینی پایان ماه':'Month-end forecast','مانده':'Balance','اعتبار گزارش‌شده':'Reported credit','دوره':'Period','تازگی و کیفیت':'Freshness and quality','باز کردن منو':'Open menu','نمای جدول':'Table view','نمای کارت':'Card view',
  'رمز را در چت ارسال نکنید. رمز فقط به همین پنل فرستاده می‌شود.':'Never send passwords in chat. Your password goes only to this panel.','روش ورود خود را انتخاب کنید.':'Choose a sign-in method.','بستن ورود':'Close sign-in','روش ورود':'Sign-in method','رمز اتصال یک‌بارمصرف از ربات /password':'One-time code from /password','رمز پنل مدیر یا مشاهده‌گر':'Admin or viewer password','رمز':'Password',
  'نمایش':'Display','نمای کارتی سرورها':'Server cards','فاصلهٔ فشرده در فهرست سرورها':'Compact rows','ترجیحات ذخیره‌شده':'Saved preferences','بازگرداندن به پیش‌فرض':'Reset preferences','حساب و نشست':'Account and session','نقش':'Role','با بارگذاری دوبارهٔ صفحه، ورود مجدد لازم است.':'Refresh requires signing in again.','خروج و ابطال نشست':'Sign out and revoke session','تشخیص پیکربندی':'Configuration check','اتصال‌های ثبت‌شده':'Registered connections','سلامت اتصال، زمان دریافت و خطاهای اخیر هر حساب':'Connection health, last sync and recent errors','آخرین دریافت کامل':'Last complete sync','دریافت دوباره':'Refresh','مجوزها و درخواست‌های اپراتور':'Access and operator requests','انتخاب حساب':'Select account','شناسهٔ تلگرام':'Telegram ID','مشاهده‌گر':'Viewer','اپراتور':'Operator','ثبت دسترسی':'Grant access','دسترسی‌های فعال':'Active permissions','دسترسی فعالی ثبت نشده است.':'No active permissions.','صف بررسی':'Review queue','درخواستی در صف نیست.':'No pending requests.','کلیدهای عمومی SSH':'SSH public keys','نام کلید':'Key name','کلید عمومی':'Public key','ذخیرهٔ کلید عمومی':'Save public key','پیش‌نمایش تغییر دسترسی ورودی':'Preview ingress changes','گزارش و اعلان حساب‌ها':'Reports and notifications','خلاصهٔ تلگرام':'Telegram digest','روزانه':'Daily','هفتگی':'Weekly','اعلان‌های معمول':'Regular notifications','میانبرهای صفحه‌کلید':'Keyboard shortcuts',
- 'در صف تلاش':'Retry queued','ارسال متوقف':'Delivery stopped','تحویل تأییدشده':'Delivery confirmed','تأییدنشده':'Unconfirmed','هشداری در دادهٔ دریافتی نیست.':'No alerts in the received data.','هشدار کیفیت ترافیک DigitalOcean':'DigitalOcean traffic quality','وضعیت تحویل اعلان و رسید عملیات را بررسی کنید.':'Review delivery status and operation receipts.',
- 'نامعلوم':'Unknown','در جریان':'In progress','ناموفق':'Failed','تکمیل‌شده':'Completed','عملیات':'Action','حساب / منبع':'Account / resource','نتیجه':'Result','شواهد ارائه‌دهنده':'Provider evidence','بررسی / تأیید':'Review / confirm','رسیدی ثبت نشده است.':'No receipts.','Audit دریافتی':'Audit log','رویداد':'Event','منبع':'Resource','ارائه‌دهنده':'Provider','زمان':'Time','ورودی‌های تلگرام':'Telegram updates','بررسی پیام‌هایی که پردازششان کامل نشده است.':'Review incomplete message processing.','ورودی نیمه‌کاره‌ای نیست.':'No incomplete updates.','درخواست اسنپ‌شات':'Snapshot request','برای بازکردن قفل یک نتیجهٔ نامعلوم، ابتدا رسید را استعلام کنید و سپس شناسهٔ دقیق عملیات را وارد کنید.':'Check the receipt before entering the exact operation ID to unlock an unknown outcome.','Audit ثبت رویداد است، نه اثبات تکمیل عملیات.':'Audit entries record events. Use receipts to verify completion.',
+ 'در انتظار ارسال مجدد':'Retry queued','ارسال متوقف':'Delivery stopped','تحویل تأییدشده':'Delivery confirmed','تأییدنشده':'Unconfirmed','هشداری در دادهٔ دریافتی نیست.':'No alerts in the received data.','هشدار کیفیت ترافیک DigitalOcean':'DigitalOcean traffic quality','وضعیت تحویل اعلان و رسید عملیات را بررسی کنید.':'Review delivery status and operation receipts.',
+ 'نامعلوم':'Unknown','در جریان':'In progress','ناموفق':'Failed','تکمیل‌شده':'Completed','عملیات':'Action','حساب / منبع':'Account / resource','نتیجه':'Result','شواهد ارائه‌دهنده':'Provider evidence','بررسی / تأیید':'Review / confirm','رسیدی ثبت نشده است.':'No receipts.','Audit دریافتی':'Audit log','رویداد':'Event','منبع':'Resource','ارائه‌دهنده':'Provider','زمان':'Time','ورودی‌های تلگرام':'Telegram updates','پیام‌هایی که ربات هنوز پردازش نکرده یا پردازششان متوقف شده است.':'Review incomplete message processing.','ورودی نیمه‌کاره‌ای نیست.':'No incomplete updates.','درخواست اسنپ‌شات':'Snapshot request','اول وضعیت رسید را بررسی کنید. اگر نتیجه هنوز نامعلوم است، برای باز کردن قفل شناسهٔ همان عملیات را وارد کنید.':'Check the receipt before entering the exact operation ID to unlock an unknown outcome.','Audit ثبت رویداد است، نه اثبات تکمیل عملیات.':'Audit entries record events. Use receipts to verify completion.',
  'پوشش زمانی و تاریخچهٔ خروجی مشاهده‌شدهٔ حساب‌ها':'Time coverage and observed egress by account','تاریخچهٔ ترافیک مشاهده‌شده':'Observed traffic history','تاریخچهٔ هزینهٔ مشاهده‌شده':'Observed cost history','تازه‌سازی داده‌ها':'Refresh data','آرشیو مستقل':'Independent archive','آخرین اجرای بازیابی':'Last recovery drill','اجرایی ثبت نشده':'No recorded run','بودجهٔ ماهانه':'Monthly budget','مصرف':'Usage','سهمیه':'Quota','اعتبار حساب':'Account credit','جزئیات سرور':'Server details','آخرین رویدادهای Audit':'Recent audit events','وضعیت اتصال':'Connection status',
  'مدار':'Madar','ورود به مدار':'Sign in to Madar','ورود به فضای کاری':'Workspace access','ورود به پنل':'Sign in','ورود':'Sign in','راهنمای شروع':'Getting started','مدیریت سرورها و حساب‌های ابری':'Manage servers and cloud accounts',
  'با رمز یک‌بارمصرف ربات تلگرام یا رمز پنل وارد شوید. با بارگذاری دوبارهٔ صفحه، ورود مجدد لازم است.':'Use your Telegram one-time code or panel password. Refreshing the page requires a new sign-in.',
@@ -1057,15 +1088,17 @@ const phrases = new Map(Object.entries({
  'اتصال‌های ابری، نمایش پنل و تنظیمات این نشست.':'Cloud connections, appearance and session preferences.',
  'ترافیک':'Traffic','هزینه':'Cost','ساخت سرور':'Create server','ایجاد سرور':'Create server','سرور جدید':'New server','به‌روزرسانی':'Refresh','هشدارها':'Alerts',
  'اتصال ثبت‌شده':'Registered connections','مورد نیازمند بررسی':'Items to review','حوزه نیازمند بررسی':'Scopes to review',
- 'وضعیت زیرساخت':'Infrastructure status','آخرین دریافت سرورها':'Last inventory sync','دریافت شد':'Synced','در حال دریافت':'Loading','فهرست ناقص':'Partial inventory','دریافت ناموفق':'Sync failed','موردی گزارش نشده':'No issues reported','در بازهٔ هدف':'On schedule','در حال بررسی':'Checking','وضعیت نامعلوم':'Unknown','بررسی کامل نشد':'Incomplete check',
- 'سرورهای روشن':'Online servers','وضعیت گزارش‌شده توسط ارائه‌دهنده':'Provider status','مصرف گزارش‌شده':'Reported costs','مصرف حساب‌ها در دورهٔ مالی':'Current billing period','ترافیک مشاهده‌شده':'Observed traffic','هشدارهای عملیات':'Operation alerts','مورد':'items','هشدارهای باز در فهرست':'Open alerts','سرور':'Server','نام':'Name','شناسه':'ID','منطقه':'Region','حساب':'Account','وضعیت':'Status','منابع':'Resources','خروجی مشاهده‌شده':'Observed egress','نرخ پلن / ماه':'Monthly rate','روشن':'Online','خاموش':'Offline','همه':'All','همهٔ سرورها':'All servers','مشاهدهٔ همه':'View all','جزئیات':'Details','نمایش جزئیات':'View details','تنظیمات نمایش':'Appearance','تم تیره':'Dark mode','فعال کردن تم روشن':'Use light mode','فعال کردن تم تیره':'Use dark mode',
- 'ذخیره':'Save','انصراف':'Cancel','لغو':'Cancel','بستن':'Close','تأیید':'Confirm','خروج':'Sign out','بازگشت':'Back','بعدی':'Next','قبلی':'Previous','منو':'Menu','مدیر':'Admin','جستجوی سرورها':'Search servers','جستجوی سرور، IP یا منطقه...':'Search by server, IP or region…','جستجو':'Search','تازه‌سازی':'Refresh','فیلترها':'Filters','علاقه‌مندی‌ها':'Favorites','ترتیب':'Sort','کارت':'Cards','جدول':'Table','کامل':'Complete','ناقص':'Partial','در دسترس نیست':'Unavailable','تلاش دوباره':'Retry','هشدارهای باز':'Open alerts','ترافیک و کیفیت داده':'Traffic and data quality','مشاهدهٔ ترافیک':'View traffic',
+ 'وضعیت زیرساخت':'Infrastructure status','آخرین همگام‌سازی':'Last inventory sync','دریافت شد':'Synced','در حال دریافت':'Loading','فهرست ناقص':'Partial inventory','دریافت ناموفق':'Sync failed','موردی گزارش نشده':'No issues reported','در بازهٔ هدف':'On schedule','در حال بررسی':'Checking','وضعیت نامعلوم':'Unknown','بررسی کامل نشد':'Incomplete check',
+ 'سرورهای روشن':'Online servers','طبق گزارش دیتاسنتر':'Provider status','هزینهٔ این دوره':'Period costs','جمع هزینهٔ حساب‌ها':'Total across accounts','ترافیک مشاهده‌شده':'Observed traffic','هشدارهای عملیات':'Operation alerts','مورد':'items','هشدار خوانده‌نشده':'Unread alerts','سرور':'Server','نام':'Name','شناسه':'ID','منطقه':'Region','حساب':'Account','وضعیت':'Status','منابع':'Resources','خروجی مشاهده‌شده':'Observed egress','نرخ پلن / ماه':'Monthly rate','روشن':'Online','خاموش':'Offline','همه':'All','همهٔ سرورها':'All servers','مشاهدهٔ همه':'View all','جزئیات':'Details','نمایش جزئیات':'View details','تنظیمات نمایش':'Appearance','تم تیره':'Dark mode','فعال کردن تم روشن':'Use light mode','فعال کردن تم تیره':'Use dark mode',
+ 'ذخیره':'Save','انصراف':'Cancel','لغو':'Cancel','بستن':'Close','تأیید':'Confirm','خروج':'Sign out','بازگشت':'Back','بعدی':'Next','قبلی':'Previous','منو':'Menu','مدیر':'Admin','جستجوی سرورها':'Search servers','جستجوی سرور، IP یا منطقه...':'Search by server, IP or region…','جستجو':'Search','تازه‌سازی':'Refresh','فیلترها':'Filters','علاقه‌مندی‌ها':'Favorites','ترتیب':'Sort','کارت':'Cards','جدول':'Table','کامل':'Complete','ناقص':'Partial','در دسترس نیست':'Unavailable','تلاش دوباره':'Retry','هشدارهای باز':'Unread alerts','ترافیک و کیفیت داده':'Traffic and data quality','مشاهدهٔ ترافیک':'View traffic',
  'سلامت بکاپ کنترل‌پلن':'Control plane backups','دریافت گزارش بازیابی':'Download recovery report','به‌روزرسانی وضعیت':'Refresh status','آخرین بکاپ معتبر':'Last valid backup','تعداد رکوردها':'Record count','نسخه‌های موجود':'Available versions','حوزهٔ مشترک':'Shared scope','اتصال R2 فعال نیست':'R2 is disabled','رسیدهای عملیات':'Operation receipts','وضعیت رسید':'Receipt status','وضعیت خواندن رسید':'Read status','وضعیت تحویل':'Delivery status','وضعیت خواندن هشدار':'Alert read status','خوانده‌نشده':'Unread','خوانده‌شده':'Read','همهٔ رسیدها':'All receipts','همهٔ وضعیت‌های تحویل':'All delivery states','خوانده شد':'Mark as read','موارد نیازمند بررسی':'Needs attention','همهٔ هشدارها':'All alerts','بررسی رسید':'Inspect receipt'
 }));
 export function translateLabel(text){
   const key=text.trim();
   const match=phrases.get(key)??knownEnglishMessage(key);
   if(match)return text.replace(key,()=>match);
+  if (/^(?:حداقل |ظرفیت دیسک )?[\d.,]+ (?:GB|GiB)(?: · (?:حداقل |ظرفیت دیسک )?[\d.,]+ (?:GB|GiB))*$/.test(key))
+    return text.replace(/حداقل /g,'Minimum ').replace(/ظرفیت دیسک /g,'Disk capacity ');
   const partial='فقط بخشی از بازه پوشش دارد؛ مصرف گزارش‌شده تخمین همین قسمت است.';
   if(key.startsWith(partial+' پوشش زمانی از آغاز ماه: ')){
     const rest=key.slice(partial.length);
@@ -1074,6 +1107,7 @@ export function translateLabel(text){
   // View names and other identifiers can contain Persian digits, punctuation or $.
   // Match the surrounding label before normalizing numeric interface counters.
   for(const [rule,replacement] of [
+   [/^انتخاب ([^\s]+)$/,'Select $1'],[/^رسید ([a-zA-Z0-9_-]+)$/,'Receipt $1'],
    [/^جابه‌جایی «(.+)» به بالا$/,'Move “$1” up'],[/^جابه‌جایی «(.+)» به پایین$/,'Move “$1” down'],
    [/^حذف نمای (.+)$/,'Delete view “$1”'],[/^نام نمای (.+)$/,'View name for “$1”'],
    [/^نمای «(.+)» همین حالا فعال است\.$/,'View “$1” is already active.'],
@@ -1148,7 +1182,7 @@ export function installPanelLocale(){
   const attrs=['aria-label','title','placeholder','data-label'];
   function update(node,attribute=null){
     const el=node.nodeType===1?node:node.parentElement;
-    if(!el||el.closest('bdi:not(.backup-state,.metrics bdi,.insights bdi,.server-resources bdi,.server-traffic bdi),.card-identity :not(.badge)')||el.closest('[translate="no"],code,pre,script,style,textarea,svg,.server-name'))return;
+    if(!el||el.closest('bdi:not(.detail-label,.backup-state,.metrics bdi,.insights bdi,.server-resources bdi,.server-traffic bdi),.card-identity :not(.badge)')||el.closest('[translate="no"],code,pre,script,style,textarea,svg,.server-name'))return;
     if(attribute)return apply(node,attribute);
     if(node.nodeType===3)apply(node,'');
     if(node.nodeType===1){

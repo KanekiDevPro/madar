@@ -1,5 +1,7 @@
 // Translate only known historical defaults. Custom warnings are evidence.
 const legacyWarnings = new Set([
+  'تکمیل عملیات هنوز تأیید نشده است. این هشدار به معنی خاموش بودن سرور نیست. پیش از تکرار عملیات، رسید و وضعیت سرور را در دیتاسنتر بررسی کنید.',
+  'تکمیل ساخت سرور هنوز تأیید نشده است. برای جلوگیری از ساخت سرور تکراری، ابتدا رسید و فهرست سرورها را در دیتاسنتر بررسی کنید.',
   'Operation interrupted or completion unverified; server may remain offline. Inspect provider before boot or retry.',
   'Operation interrupted or completion unverified',
   'Operation interrupted',
@@ -7,12 +9,16 @@ const legacyWarnings = new Set([
   'Server may remain offline; inspect before retry.',
   'Server may remain offline'
 ]);
-export const defaultWarning='تکمیل عملیات هنوز تأیید نشده است. این هشدار به معنی خاموش بودن سرور نیست. پیش از تکرار عملیات، رسید و وضعیت سرور را در دیتاسنتر بررسی کنید.';
+export const defaultWarning='نتیجهٔ عملیات هنوز تأیید نشده است. سرور ممکن است روشن یا خاموش باشد. پیش از تکرار، رسید و وضعیت سرور را در دیتاسنتر بررسی کنید.';
 export function uncertainOperation(resource){
-  return resource==='create'?'تکمیل ساخت سرور هنوز تأیید نشده است. برای جلوگیری از ساخت سرور تکراری، ابتدا رسید و فهرست سرورها را در دیتاسنتر بررسی کنید.':defaultWarning;
+  return resource==='create'?'ساخت سرور هنوز تأیید نشده است. برای جلوگیری از ساخت سرور تکراری، ابتدا رسید و فهرست سرورهای همین حساب را بررسی کنید.':defaultWarning;
 }
-export function warningText(warning,resource){
-  return warning===defaultWarning || legacyWarnings.has(String(warning).trim()) ? uncertainOperation(resource) : warning;
+export function warningText(warning,resource,en=false){
+  if(warning!==defaultWarning && warning!==uncertainOperation(resource) && !legacyWarnings.has(String(warning).trim())) return warning;
+  if(!en) return uncertainOperation(resource);
+  return resource==='create'
+    ? 'Creation is unconfirmed. To avoid a duplicate, check the receipt and this account’s server list first.'
+    : 'The outcome is unconfirmed. Check the receipt and the server’s power state in the provider console before retrying.';
 }
 
 // Never interpolate provider response bodies or suggest replaying an ambiguous mutation.

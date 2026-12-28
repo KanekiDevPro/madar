@@ -2,6 +2,8 @@
 
 ## Reproduce the local checks
 
+From `release/`, run `npm run test:restore` after installing dependencies. The drill uses two local SQLite stores. It restores the same server ID in two different accounts, reopens the destination and compares the digests. It also checks rejection of invalid input and counts outbound requests. Use `npm run test:kv-recovery` separately for KV. These checks use temporary data.
+
 From a clean extraction use [the release checklist](release.md). After building the Worker, run `npm run test:a11y` in `release/`. This starts a disposable loopback demo, uses Chromium and axe-core with the local administrator fixture, and checks the landing page, sign-in, two directions, server details and eight sections at desktop and phone widths. It checks selected WCAG rules. It cannot establish screen reader usability or conformance.
 
 For a registry-backed review run `npm audit --include=dev --include=optional --audit-level=high` and `npm audit signatures` in a clean install with registry access. See [npm audit](https://docs.npmjs.com/cli/v11/commands/npm-audit/). Do not rely on offline advisory counts. The updated tools use ws 8.23.1. See [GHSA-37g9-w4hg-h9qr](https://github.com/advisories/GHSA-37g9-w4hg-h9qr).
@@ -13,7 +15,7 @@ Give a second reviewer the candidate hash and the source-only archive. Use ficti
 - Check access boundaries for an administrator and viewer, expired login, revoked sessions and grants, a second account and a second browser. A failed access check must deny the action. Check the tests for operator requests, user preferences and unknown results.
 - Check that token prompts require saved state. Simulate message deletion failure. Check both language paths for a manual cleanup warning and ensure neither the response nor logs contain the credential.
 - Check the allowlist, screenshots, dependency notices and workflow permissions. Compare the packaged files to a clean checkout. Review any intended repository history separately.
-- Confirm that a requester can submit a report privately. If GitHub reporting is unavailable, verify a separate private maintainer contact before opening the repository. See [GitHub reporting instructions](https://docs.github.com/en/code-security/security-advisories/guidance-on-reporting-and-writing-information-about-vulnerabilities/privately-reporting-a-security-vulnerability).
+- Confirm that a requester can submit a report privately. If GitHub reporting is unavailable, verify a separate private maintainer contact before announcing a release. See [GitHub reporting instructions](https://docs.github.com/en/code-security/security-advisories/guidance-on-reporting-and-writing-information-about-vulnerabilities/privately-reporting-a-security-vulnerability).
 
 ## Recovery drill for an independently authorized test installation
 

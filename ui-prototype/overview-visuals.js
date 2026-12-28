@@ -57,7 +57,7 @@ export function visuals(state,total,esc,fa,money){
     <button class="link-btn" data-action="navigate" data-page="traffic">${copy('گزارش','Report')}</button></div>
     ${known.length?`<ol>${known.map(s=>`<li><bdi translate="no">${esc(s.name)}</bdi><bdi dir="ltr">${fa(s.traffic)} GiB</bdi>
       <div><i style="inline-size:${100*s.traffic/max}%"></i></div></li>`).join('')}</ol>`:`<p>${copy('هنوز دادهٔ ترافیک دریافت نشده است.','No traffic data received yet.')}</p>`}
-    <small>${copy('بر اساس دادهٔ موجود، با پوشش زمانی متفاوت','Available observations may cover different periods')}</small></section>
+    <small>${copy('بازهٔ اندازه‌گیری سرورها ممکن است متفاوت باشد.','Available observations may cover different periods')}</small></section>
     <section class="panel geo"><div class="insight-title"><h2>${copy('پراکندگی سرورها','Server locations')}</h2><bdi>${fa(state.servers.length-missing)} / ${fa(state.servers.length)}</bdi></div>
     <svg class="world" viewBox="0 0 608 274" aria-hidden="true"><defs><pattern width="6" height="6" patternUnits="userSpaceOnUse" id="mapDots"><circle cx="3" cy="3" r="2.2" fill="currentColor"/></pattern></defs><g fill="url(#mapDots)">${paths.map(d=>'<path d="'+d+'"/>').join('')}</g>
     ${points.map(p=>`<g transform="translate(${p.x} ${p.y})" fill="var(--brand)"><title>${esc([...p.regions].join(', '))} · ${fa(p.count)}</title><circle r="18" opacity=".2"/><circle r="8" stroke="var(--surface)" stroke-width="3"/></g>`).join('')}</svg>
@@ -66,7 +66,7 @@ export function visuals(state,total,esc,fa,money){
     <section class="panel spending"><div class="insight-title"><h2>${copy('بودجهٔ دوره','Period budget')}</h2>
     <button class="link-btn" data-action="navigate" data-page="billing">${copy('هزینه‌ها','Costs')}</button></div>
     ${!state.loaded.has('billing')||state.errors.billing?
-     `<p>${copy('برای مقایسه با سقف هزینه، مصرف این دوره را از حساب‌ها دریافت کنید.','Load period usage to compare it with a spending limit.')}</p>
+     `<p>${copy('هزینهٔ حساب‌ها را دریافت کنید تا ببینید چقدر از بودجه مانده است.','Load period usage to compare it with a spending limit.')}</p>
      <button class="btn" data-action="billing-refresh" ${state.busy?'disabled':''}>${copy('دریافت هزینهٔ دوره','Load period costs')}</button>`:canCompare?`<div class="spend-summary"><div class="ring">${spend(cost,limit,fa)}</div><bdi>${money(cost.value,cost.currency)}</bdi></div>
     <label>${copy('سقف مقایسه','Comparison limit')} <bdi>${esc(cost.currency)}</bdi>
     <input dir="ltr" data-limit type="number" min="0.01" max="999999999.99" step="0.01" aria-describedby="limit-note" inputmode="decimal" placeholder="—" value="${limit??''}"></label>

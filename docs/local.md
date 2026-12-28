@@ -47,3 +47,16 @@ MADAR_PREVIEW_ORIGIN=http://127.0.0.1:18748 npm run demo
 ```
 
 Use the URL printed by the preview. Stop it before running release verification on the same port. To remove the demo, stop the process and remove only your disposable checkout after saving any work. The demo creates no cloud resources.
+
+## Running Firefox separately
+
+Run the matrix from the same checkout that produced the dashboard. From `release/` on Linux with Playwright’s matching Firefox installed, run these commands.
+
+```sh
+npm run build
+BROWSER_ENGINES=firefox MADAR_MATRIX_FLEET_SIZE=500 npm run test:matrix -- --html dist/dashboard.html
+```
+
+An engine setup failure means no panel checks ran in that browser. If Firefox exits before it creates a page on Windows, keep the error log. Run the same build on a clean Linux runner. Compare the SHA-256 of `dist/dashboard.html` on both systems. The matrix serves requests from memory.
+
+On slow emulators set `MADAR_MATRIX_SLOW=1` to increase the launch and interaction timeouts. To resume work in smaller batches, set `MADAR_MATRIX_SHARD=1/4`, then use `2/4`, `3/4` and `4/4`. Keep the engine, build, script and fleet size identical. The default is one full run. For 500 servers the combined result must contain all 11 distinct scenario and width pairs. A successful single shard only verifies its own subset.

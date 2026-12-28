@@ -1,6 +1,13 @@
 # Changelog
 
-## v1.0.0-rc.5 · release candidate
+## Unreleased
+
+- Telegram names the action on the confirmation button and explains the risk before a destructive change. Each recipient gets operation alerts in their own language when a preference is available.
+- The dashboard distinguishes costs that have yet to load, failed requests and totals that cannot be compared. The panel has clearer wording for sync status, alerts and incomplete Telegram messages.
+- A new recovery test restores two accounts with the same server ID into a separate SQLite store, restarts it and verifies the records without replaying operations.
+- The [local walkthrough](docs/walkthrough.md) now includes a short recording, new screenshots and an IP search you can follow in the demo.
+
+## [v1.0.0-rc.5](https://github.com/KanekiDevPro/madar/releases/tag/v1.0.0-rc.5) · First public preview
 
 - Verify the staged file list, modes and contents before packaging a public checkout.
 - Build the panel before npm test and catch impossible numeric schedule fields during setup.
@@ -8,31 +15,35 @@
 - Exercise both themes in each language, revoked sessions, reissued grants and a local KV round trip across a restart.
 - Include a private reporting contact in [SECURITY.md](SECURITY.md) and direct sensitive reports away from public forms.
 
-## v1.0.0-rc.4 · local candidate · unpublished
+## Earlier development builds
+
+These versions were used for local testing. The first public download is rc.5.
+
+### v1.0.0-rc.4
 
 - Use the selected region's price in Telegram receipts as well as confirmations. Add bilingual warnings and keep IP updates in the original language.
 - Improve English panel feedback, signed-out installation guidance, offline recovery and keyboard checks.
 - Skip catalog requests for rows missing plan IDs. Check simultaneous account reads with overlapping IDs and a denied account.
 - Rehearse advancement and recovery with stage-specific observations. Preview labels and validate badge inputs entirely offline.
 
-## v1.0.0-rc.3 · local candidate · unpublished
+### v1.0.0-rc.3
 
 - Add actionable setup guidance, a configuration reference, upgrade safeguards and a fail-closed code-only rollout planner.
 - Translate additional panel failures and Telegram creation confirmations. Keep regional prices, role checks and callback identities intact.
 - Pin the CI actions, check registry signatures and include a release checklist for source verification.
 
-## v1.0.0-rc.2 · local candidate · unpublished
+### v1.0.0-rc.2
 
 - Restrict the production entry point to the Worker and ControlPlane. Import test helpers only from source.
 - Validate one explicit Durable Object lifecycle. Preserve the recorded storage backend and migration history. Prefer a version override when no version URL was advertised.
 
-## v1.0.0-rc.1 · local candidate · unpublished
+### v1.0.0-rc.1
 
 - Use the stored language of each operator for request decisions and referrals. Keep free-form notes intact and use Persian when a preference is missing or unreadable.
 - Allow active delegated users to choose English or Persian with `/language` in private chats without enabling administrator controls. Localize account lists and request feedback.
 - Cover mixed languages, revoked access, escaped notes, preference storage failures and duplicate decisions in offline Telegram tests.
 
-## v1.0.0-beta.4 · local candidate · unpublished
+### v1.0.0-beta.4
 
 - Require Node.js 22.19.0 or later to match the pinned development tools. Check the boundary in the setup tests.
 - Center non-interactive status messages so saving a budget leaves navigation available.
@@ -40,7 +51,7 @@
 - Localize the admin request queue, grant responses and review actions. Check that revoked operators cannot use an earlier approval.
 - Allow minor edge rendering differences when comparing the reopened login dialog. The browser check still rejects changes to image dimensions and visible shifts.
 
-## v1.0.0-beta.3 · local candidate · unpublished
+### v1.0.0-beta.3
 
 - Update Wrangler and Miniflare to move development tooling to ws 8.23.1. Add a registry audit and a comparison of tracked files with the source allowlist in CI.
 - Stop token prompts when temporary state cannot be saved. Give cleanup guidance when Telegram cannot delete a token, including failed validation. Omit raw KV exception messages from the shared storage helpers.
@@ -49,7 +60,7 @@
 - Localize snapshot controls and additional server setup prompts. Preserve server IDs, action references and routes.
 - Add a recovery and independent review checklist and a blank feedback sheet. Real account checks, a live deployment and publication are outside this candidate.
 
-## v1.0.0-beta.2 · local candidate · unpublished
+### v1.0.0-beta.2
 
 - Check package metadata, local prerequisites and an optional private deployment configuration with `npm run setup`. Run the local configuration check before deployment.
 - Add role-specific first-account instructions, a three-step guide, glossary and installed version in panel settings. Show the same version in Telegram `/about` and add bilingual warning review guidance.
@@ -57,7 +68,7 @@
 - Add a reviewed source list, deterministic ZIP command, a bilingual setup guide, refreshed screenshots and a local walkthrough recording.
 - No automatic deployment, account migration, new cloud provider or remote archive activation.
 
-## v1.0.0-beta.1 · local candidate · unpublished
+### v1.0.0-beta.1
 
 - Require an explicit negative revocation check before accepting a signed session.
 - Save comparison limits only on request, with currency and role isolation, revision checks and a clear option. Display resets also remove saved limits.

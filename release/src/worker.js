@@ -164,7 +164,7 @@ async function acknowledgeOperation(userId,provider,serverId,operationId,env) {
 }
 
 function acknowledgementMessage(reason) {
-  if(reason==='reconciliation-required')return 'بازکردن قفل نیاز به استعلام موفق و شواهد کافی دارد. ابتدا رسید را با /receipt یا در پنل وب استعلام کنید.';
+  if(reason==='reconciliation-required')return 'قفل هنوز باز نشده است. وضعیت همین عملیات را با /receipt یا از پنل وب استعلام کنید.';
   if(['control-unavailable','identity-unavailable'].includes(reason))return 'ثبت تأیید در دسترس نیست. پس از برقراری اتصال دوباره تلاش کنید.';
   return 'شناسهٔ نتیجهٔ نامعلوم تطبیق نداشت. /warnings را دوباره بزنید.';
 }
@@ -577,7 +577,7 @@ const IP_POLL_BASE_MS = 3000;     // شروع backoff
 const IP_POLL_MAX_INTERVAL_MS = 5000; // سقف فاصله poll (۳ تا ۵ ثانیه per spec)
 const TG_CALLBACK_LIMIT = 64;     // سقف سخت‌گیرانه تلگرام برای callback_data (بایت UTF-8)
 const TG_EDIT_MIN_INTERVAL_MS = 1800; // حداقل فاصله بین دو editMessageText روی یک پیام (ضد 429)
-const INTERNAL_ERROR_TEXT = '🛑 <b>خطای داخلی رخ داد.</b>\nلطفاً دوباره تلاش کنید. اگر تکرار شد از /start شروع کنید.';
+const INTERNAL_ERROR_TEXT = '<b>پاسخ کامل نشد.</b>\nاگر عملیاتی فرستادید، پیش از تکرار با /ops رسید آن را بررسی کنید. برای بازگشت /start را بزنید.';
 
 // ---------- نگهبان ۶۴ بایتی callback_data ----------
 // همه‌ی callbackهای ویزارد نام کاربر (تا ۳۲ کاراکتر) + ایندکس‌ها را در خود دارند؛
@@ -763,10 +763,10 @@ const FALLBACK_CATALOGS = {
 
 const ACTION_NAMES = {
   reboot: "🔄 ری‌استارت", shutdown: "⛔️ خاموش کردن", poweron: "⚡️ روشن کردن",
-  destroy: "🗑 حذف دائمی", rebuild: "🛠 نصب مجدد", resize: "📏 تغییر سایز",
+  destroy: "🗑 حذف دائمی", rebuild: "🛠 نصب مجدد", resize: "📏 تغییر پلن",
   snapshot: "📸 گرفتن اسنپ‌شات", password_reset: "🔑 ریست رمز Root",
-  rename: "✏️ تغییر نام", snaps: "🗂 لیست اسنپ‌شات‌ها",
-  enable_backups: "🟢 روشن کردن بکاپ", disable_backups: "🔴 خاموش کردن بکاپ"
+  rename: "✏️ تغییر نام", snaps: "🗂 اسنپ‌شات‌ها",
+  enable_backups: "🟢 فعال‌کردن بکاپ", disable_backups: "🔴 غیرفعال‌کردن بکاپ"
 };
 const ALLOWED_ACTIONS = Object.keys(ACTION_NAMES);
 
@@ -2045,13 +2045,13 @@ function renderSingleIpText(o) {
   return `🎉 <b>سرور ایجاد شد!</b>\n📝 نام: <code>${escapeHtml(o.baseName)}</code>\n🆔 ID: <code>${escapeHtml(o.serverId ?? '—')}</code>\n🌐 IP: ${ipPart}${o.hwLine || ''}\n${o.passPart || ''}${o.priceLine || ''}${tail}`;
 }
 async function singleIpKeyboard(userId, serverId, ipResolved, providerId, env) {
-  if (!serverId) return [[{ text: botEnglish(env)?'📋 Servers':'📋 لیست سرورها', callback_data: 'list_droplets' }]];
+  if (!serverId) return [[{ text: botEnglish(env)?'📋 Servers':'📋 سرورها', callback_data: 'list_droplets' }]];
   // Fail closed: without a bound provider id there is no safe server target —
   // list-only keyboard instead of an unbound info button (would hit #3 again).
-  if (!isValidCbProviderId(providerId)) return [[{ text: botEnglish(env)?'📋 Servers':'📋 لیست سرورها', callback_data: 'list_droplets' }]];
+  if (!isValidCbProviderId(providerId)) return [[{ text: botEnglish(env)?'📋 Servers':'📋 سرورها', callback_data: 'list_droplets' }]];
   const infoCb = await cbInfo(userId, providerId, serverId, env);
-  if (ipResolved) return [[{ text: botEnglish(env)?'🔍 Server details':'🔍 جزئیات سرور', callback_data: infoCb }, { text: botEnglish(env)?'📋 Servers':'📋 لیست سرورها', callback_data: 'list_droplets' }]];
-  return [[{ text: botEnglish(env)?'🔄 Check IP again':'🔄 بررسی مجدد IP', callback_data: await cbCheckIp(userId, providerId, serverId, env) }, { text: botEnglish(env)?'📋 Servers':'📋 لیست سرورها', callback_data: 'list_droplets' }]];
+  if (ipResolved) return [[{ text: botEnglish(env)?'🔍 Server details':'🔍 جزئیات سرور', callback_data: infoCb }, { text: botEnglish(env)?'📋 Servers':'📋 سرورها', callback_data: 'list_droplets' }]];
+  return [[{ text: botEnglish(env)?'🔄 Check IP again':'🔄 بررسی مجدد IP', callback_data: await cbCheckIp(userId, providerId, serverId, env) }, { text: botEnglish(env)?'📋 Servers':'📋 سرورها', callback_data: 'list_droplets' }]];
 }
 const batchIpLine = (it, i, en) => `${i + 1}. <code>${escapeHtml(it.name)}</code> — ID <code>${escapeHtml(it.id)}</code> — 🌐 IP: ${it.ip ? `<code>${escapeHtml(it.ip)}</code>` : en ? '<code>Pending</code>' : '<code>در حال تخصیص</code>'}`;
 function renderBatchIpText(o) {
@@ -5238,7 +5238,7 @@ async function processUpdateInner(update, baseEnv, execCtx, whOrigin) {
       if (isValidCbProviderId(boundPid)) {
         const rp = await resolveCbProvider(userId, boundPid, env);
         if (!rp) {
-          await editTelegramMessage(chatId, messageId, (en?`❌ This button expired or belongs to another account. Reopen the server list for that account.`:"❌ این دکمه متعلق به دیتاسنتر دیگری است یا منقضی شده. از لیست همان دیتاسنتر ادامه دهید."), env, [[{ text: en?"📋 Servers":"📋 لیست سرورها", callback_data: "list_droplets" }]]);
+          await editTelegramMessage(chatId, messageId, (en?`❌ This button expired or belongs to another account. Reopen the server list for that account.`:"❌ این دکمه برای حساب دیگری است یا منقضی شده. از لیست همان دیتاسنتر ادامه دهید."), env, [[{ text: en?"📋 Servers":"📋 سرورها", callback_data: "list_droplets" }]]);
           return false;
         }
         cbProvider = rp;
@@ -5498,7 +5498,7 @@ async function processUpdateInner(update, baseEnv, execCtx, whOrigin) {
       const TAG2ACTION = { inf: 'inf', timeline:'timeline', cip: 'cip', ask: 'ask', exe: 'exe', exec: 'exe', menu_resize: 'menu_resize', menu_rebuild: 'menu_rebuild', pick_resize: 'pick_resize', pick_rebuild: 'pick_rebuild', snaps: 'snaps', snappg: 'snappg', snapdel: 'snapdel', snapdo: 'snapdo', snapuse: 'snapuse', snapvol: 'snapvol', snapvolgo: 'snapvolgo', snapcfg: 'snapcfg', snapcfgT: 'snapcfgT', snapcfgI: 'snapcfgI', snapcfgK: 'snapcfgK', snaprst: 'snaprst', rszf: 'rszf', rszpg: 'rszpg' };
       const want = TAG2ACTION[wtag];
       if (!resolved || !want || resolved.action !== want) {
-        await editTelegramMessage(chatId, messageId, (en ? "❌ Button expired or belongs to a different account." : "❌ این دکمه منقضی شده یا متعلق به دیتاسنتر دیگری است."), env, [[{ text: (en ? "📋 Servers" : "📋 لیست سرورها"), callback_data: "list_droplets" }]]);
+        await editTelegramMessage(chatId, messageId, (en ? "❌ Button expired or belongs to a different account." : "❌ این دکمه منقضی شده یا متعلق به دیتاسنتر دیگری است."), env, [[{ text: (en ? "📋 Servers" : "📋 سرورها"), callback_data: "list_droplets" }]]);
         return;
       }
       if(['exe','exec','pick_resize','pick_rebuild','snapdo','snapuse','snapvolgo','snaprst'].includes(wtag)){const claim=await controlCall(env,userId,resolved.provider.id,{op:'claim',key:'bot-intent:'+text});if(!claim.ok)return editTelegramMessage(chatId,messageId,(en ? "❌ Request already submitted or safety lock unavailable. Check the receipt before retrying." : '❌ این درخواست قبلاً ارسال شده یا قفل ایمنی در دسترس نیست.'),env);}

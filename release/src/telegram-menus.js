@@ -131,7 +131,7 @@ function showBotHelp(chatId,messageId,topic,env,whOrigin) {
   const help=Object.hasOwn(topics,topic)?topics[topic]:null;
   if(!help){
     const buttons=Object.entries(topics).map(([key,section])=>button(section.title[i],'help:'+key));
-    const text=en?'<b>Command guide</b>\nChoose a topic for examples and panel links. Use /cancel to stop a task.':'<b>راهنمای فرمان‌ها</b>\nبرای دیدن نمونه‌ها و پیوند پنل، یک بخش را انتخاب کنید. برای لغو کار جاری /cancel را بزنید.';
+    const text=en?'<b>Command guide</b>\nChoose a topic to see commands and examples. Use /cancel to leave the current step.':'<b>راهنمای فرمان‌ها</b>\nیک بخش را انتخاب کنید تا نمونهٔ فرمان‌ها را ببینید. برای خروج از مرحلهٔ فعلی /cancel را بزنید.';
     return editTelegramMessage(chatId,messageId,text,env,[...chunk2([...buttons,diagnostics]),[about,language()],[home(env)]]);
   }
   const examples=help.examples.map(row=>'<code>'+escapeHtml(row[0])+'</code> · '+escapeHtml(row[i+1]));
@@ -143,30 +143,30 @@ function showBotHelp(chatId,messageId,topic,env,whOrigin) {
 
 async function showMainMenu(chatId,messageId,provider,env,accountState='inactive') {
   const en=botEnglish(env);
-  let text=en?'<b>Madar · Cloud management</b>\n\n':'<b>مدار · مدیریت حساب‌های ابری</b>\n\n';
-  const manage=button(en?'🌐 Manage accounts':'🌐 مدیریت دیتاسنترها','manage_dcs');
+  let text=en?'<b>Madar · Servers</b>\n\n':'<b>مدار · مدیریت سرورها</b>\n\n';
+  const manage=button(en?'🌐 Manage accounts':'🌐 حساب‌ها','manage_dcs');
   const kb=chunk2((await loadShortcuts(chatId,env)).map(key=>button(shortcuts[key][en?1:0],'quick:'+key)));
   if(provider){
     const region=provider.type==='aws'&&provider.region?' · '+escapeHtml(provider.region):'';
     text+=(en?'Active account':'حساب فعال')+' · <b>'+escapeHtml(provider.name)+'</b> ('+escapeHtml(provider.type.toUpperCase())+region+')';
-    if(provider.tokenError||provider.awsInvalid||provider.awsCredError)text+=en?'\n⚠️ Check account credentials and settings.':'\n⚠️ اعتبار و تنظیمات حساب را بررسی کنید.';
+    if(provider.tokenError||provider.awsInvalid||provider.awsCredError)text+=en?'\n⚠️ Check account credentials and settings.':'\n⚠️ اتصال برقرار نشد. کلید دسترسی و تنظیمات همین حساب را بررسی کنید.';
     kb.push(
-      [button(en?'📋 Servers':'📋 لیست سرورها','list_droplets'),button(en?'➕ Create server':'➕ ایجاد سرور','create_start')],
-      [button(en?'📊 Dashboard':'📊 داشبورد','all_status'),button(en?'💰 Costs':'💰 مانیتورینگ هزینه‌ها','billing_menu')],
+      [button(en?'📋 Servers':'📋 سرورها','list_droplets'),button(en?'➕ Create server':'➕ ساخت سرور','create_start')],
+      [button(en?'📊 Dashboard':'📊 وضعیت حساب‌ها','all_status'),button(en?'💰 Costs':'💰 هزینه‌ها','billing_menu')],
       [manage,button(en?'⚙️ Settings':'⚙️ تنظیمات ربات','settings')]
     );
   }else if(accountState==='empty'){
-    text+=en?'Connect your first cloud account. Choose a provider and wait for the private credential prompt. Then use /health to check access.':'اولین حساب ابری را اضافه کنید. سرویس را انتخاب کنید و صبر کنید تا ربات اطلاعات دسترسی را بخواهد. سپس با /health اتصال را بررسی کنید.';
+    text+=en?'Connect your first cloud account. Choose a provider and wait for the private credential prompt. Then use /health to check access.':'از «افزودن حساب» شروع کنید. کلید دسترسی را فقط وقتی ربات از شما خواست بفرستید. بعد با /health اتصال را بررسی کنید.';
     kb.push([button(en?'➕ Add account':'➕ افزودن حساب','add_dc_menu')],[button(en?'Setup guide':'راهنمای اتصال','help:setup')]);
   }else if(accountState==='unavailable'){
     text+=en?'Account list unavailable. Check /diagnostics and retry /start.':'فهرست حساب‌ها در دسترس نیست. /diagnostics را بررسی کنید و دوباره /start را بزنید.';
     kb.push([button(en?'Diagnostics':'عیب‌یابی','diagnostics')]);
   }else{
     text+=en?'Select an active account to see its servers.':'برای دیدن سرورها، یکی از حساب‌های موجود را فعال کنید.';
-    kb.push([manage],[button(en?'📊 Dashboard':'📊 داشبورد','all_status')]);
+    kb.push([manage],[button(en?'📊 Dashboard':'📊 وضعیت حساب‌ها','all_status')]);
   }
   text+=await lastErrorNote(chatId,env);
-  if(accountState!=='unavailable')kb.push([button(en?'🔗 Connect panel':'🔗 اتصال داشبورد','live_connect')]);
+  if(accountState!=='unavailable')kb.push([button(en?'🔗 Open web panel':'🔗 ورود به پنل وب','live_connect')]);
   kb.push([guide(env),language()]);
   await editTelegramMessage(chatId,messageId,text,env,kb);
 }

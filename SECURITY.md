@@ -2,9 +2,9 @@
 
 ## Report privately
 
-Use **Security → Report a vulnerability** in this repository when available. Keep details out of public issues, discussions and pull requests. If you cannot reach the maintainers privately, ask only how to contact them. Wait for a private reply before sending details.
+Use [Report a vulnerability](https://github.com/KanekiDevPro/madar/security/advisories/new) to contact the maintainers privately. Keep details out of public issues, discussions and pull requests. If you cannot reach the maintainers privately, ask only how to contact them. Wait for a private reply before sending details.
 
-In your private report, include the affected revision, component, role, impact and a minimal reproduction with synthetic data. Omit tokens, codes, webhook addresses, chat IDs, account identifiers, real IPs, raw logs and backups. No support window or response deadline is promised for this release candidate.
+In your private report, include the affected revision, component, role, impact and a minimal reproduction with synthetic data. Omit tokens, codes, webhook addresses, chat IDs, account identifiers, real IPs, raw logs and backups. We cannot promise a response time.
 
 **Private contact on Telegram** — [@Mr_KanekiDev](https://t.me/Mr_KanekiDev). Start with a direct message asking the maintainer to acknowledge your request. Wait for a reply before sharing a redacted report. Do not use a public group or the server management bot.
 
@@ -19,9 +19,9 @@ In your private report, include the affected revision, component, role, impact a
 
 ## گزارش خصوصی
 
-اگر در بخش Security مخزن گزینهٔ «Report a vulnerability» فعال است، از آن استفاده کنید. جزئیات را در گزارش عمومی، گفت‌وگو یا درخواست ادغام ننویسید. اگر مسیر خصوصی در دسترس نیست، فقط راه تماس را بپرسید و پیش از ارسال جزئیات منتظر پاسخ خصوصی بمانید.
+[گزارش خصوصی گیت‌هاب](https://github.com/KanekiDevPro/madar/security/advisories/new) را باز کنید. جزئیات را در گزارش عمومی، گفت‌وگو یا درخواست ادغام ننویسید. اگر مسیر خصوصی در دسترس نیست، فقط راه تماس را بپرسید و پیش از ارسال جزئیات منتظر پاسخ خصوصی بمانید.
 
-در گزارش خصوصی نسخه، بخش، نقش، اثر و مراحل بازتولید با دادهٔ ساختگی را بفرستید. رمز، کد، نشانی وب‌هوک، شناسهٔ کاربر و حساب، IP واقعی، گزارش خام و پشتیبان را حذف کنید. برای این نامزد انتشار بازهٔ پشتیبانی یا زمان پاسخ تضمین نشده است.
+در گزارش خصوصی نسخه، بخش، نقش، اثر و مراحل بازتولید با دادهٔ ساختگی را بفرستید. رمز، کد، نشانی وب‌هوک، شناسهٔ کاربر و حساب، IP واقعی، گزارش خام و پشتیبان را حذف کنید. زمان مشخصی برای پاسخ تضمین نمی‌کنیم.
 
 **راه تماس خصوصی در تلگرام** — به [@Mr_KanekiDev](https://t.me/Mr_KanekiDev) پیام مستقیم بدهید. ابتدا فقط درخواست تأیید دریافت کنید. پس از پاسخ نگهدارنده، گزارش پاک‌سازی‌شده را در همان گفت‌وگوی خصوصی بفرستید. از گروه عمومی یا ربات مدیریت سرور استفاده نکنید.
 
@@ -29,10 +29,6 @@ In your private report, include the affected revision, component, role, impact a
 
 </div>
 
-## Maintainer checks
+## Verifying the reporting channel
 
-Before public access, verify the fallback contact and review the history of the branch you intend to share. After opening the repository, enable private reporting on GitHub and confirm delivery from a non-maintainer account. A template cannot enable the feature.
-
-Confirm a maintainer can receive a private test report and a second reviewer can triage it. Keep the project private until the owner has verified this path. Use a fictional report with no credentials. Confirm that the report is invisible to ordinary readers. Never publish a real report as an issue to test delivery.
-
-For an independent review, use a disposable local copy. Review role scoping, webhook verification, session expiry, explicit revocation decisions, cross-origin handling, recovery of grants, replay protection, exported files and the release workflow. Record revision, scope, evidence, severity and retest status privately. Do not probe deployed installations or import production data.
+Ask someone outside the maintainer team to send a fictional report after agreeing on a test. Check that a maintainer can receive and reply to it and that the report stays private. Keep the result in the release review. A visible button alone cannot confirm delivery.

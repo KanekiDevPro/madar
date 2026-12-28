@@ -1,6 +1,6 @@
 {
   "name": "madar",
-  "version": "1.0.0-rc.5",
+  "version": "1.0.0",
   "private": true,
   "license": "Apache-2.0",
   "type": "module",
@@ -23,6 +23,7 @@
     "test:matrix": "node ../ui-prototype/panel-matrix-test.mjs",
     "test:client": "node --test ../ui-prototype/*.test.mjs",
     "preview:local": "node ../ui-prototype/connected-preview.mjs",
+    "test:restore": "npm run build && node test/restore-drill.mjs",
     "test:kv-recovery": "node test/kv-recovery.mjs",
     "test:runtime": "node test/runtime.mjs",
     "dev": "wrangler dev --local",
