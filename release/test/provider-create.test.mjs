@@ -59,6 +59,7 @@ test('worker delegates the create path to the adapter and keeps a single request
 
 test('DO single create sends the documented body and prefers reconciled data', async () => {
   const {ctx: c, state} = ctx();
+  c.secret=null;
   state.responses.request.push({droplet:{id:7, name:'fixture-01', networks:{v4:[{type:'public', ip_address:'203.0.113.5'}]}}});
   state.responses.describe.push({id:7, name:'fixture-01', ip:'203.0.113.9'});
   const out = await createAdapterFor('do').provision(c);
@@ -66,14 +67,12 @@ test('DO single create sends the documented body and prefers reconciled data', a
   const sent = state.calls.request[0];
   assert.equal(sent.path, '/droplets');
   assert.equal(sent.method, 'POST');
-  assert.deepEqual(Object.keys(sent.body).sort(), ['backups', 'image', 'ipv6', 'monitoring', 'name', 'region', 'size', 'user_data']);
+  assert.deepEqual(Object.keys(sent.body).sort(), ['backups', 'image', 'ipv6', 'monitoring', 'name', 'region', 'size']);
   assert.equal(sent.body.name, 'fixture-01');
   assert.equal(sent.body.monitoring, true, 'monitoring defaults on');
   assert.equal(sent.body.ipv6, true, 'ipv6 defaults on');
   assert.equal(sent.body.backups, false, 'backups default off');
-  assert.match(sent.body.user_data, /^#cloud-config\n/);
-  assert.ok(sent.body.user_data.includes(`password: ${yamlSingleQuoted('FixturePass123')}`));
-  assert.ok(!sent.body.user_data.includes('ssh_authorized_keys'), 'no key block without a key');
+  assert.ok(!Object.hasOwn(sent.body,'user_data'));
   assert.deepEqual(out.created, [{id:7, name:'fixture-01', ip:'203.0.113.9', provider:'do', providerId:'dc_fixture', region:'fra1', size:'s-1vcpu-1gb'}]);
   assert.deepEqual(out.failed, []);
   assert.deepEqual(state.calls.audit, [{a:'create', id:'7', p:'do', to:'s-1vcpu-1gb'}]);
@@ -82,6 +81,7 @@ test('DO single create sends the documented body and prefers reconciled data', a
 
 test('DO batch sends names, keeps the public IPv4 fallback and honours flags', async () => {
   const {ctx: c, state} = ctx();
+  c.secret=null;
   c.names = ['fixture-01', 'fixture-02'];
   c.sshKey = 'ssh-ed25519 AAAAFixtureKeyMaterial0123456789 fixture';
   c.backups = true;
@@ -97,6 +97,7 @@ test('DO batch sends names, keeps the public IPv4 fallback and honours flags', a
   assert.equal(sent.name, undefined, 'batch uses names only');
   assert.equal(sent.backups, true);
   assert.equal(sent.monitoring, false);
+  assert.doesNotMatch(sent.user_data,/chpasswd|password|root_pass/);
   assert.ok(sent.user_data.includes('ssh_authorized_keys:\n  - ') && sent.user_data.includes('ssh-ed25519 AAAAFixtureKeyMaterial0123456789 fixture'));
   assert.equal(out.created.length, 2);
   assert.equal(out.created[0].ip, '198.51.100.1', 'create response is the fallback when reconcile fails');
@@ -106,6 +107,7 @@ test('DO batch sends names, keeps the public IPv4 fallback and honours flags', a
 
 test('DO create error aborts with the provider message and unknown flags', async () => {
   const {ctx: c, state} = ctx();
+  c.secret=null;
   state.responses.request.push({error:true, timeout:true, unknown:true});
   const out = await createAdapterFor('do').provision(c);
   assert.deepEqual(out.abort, {message:'خطا در ایجاد دراپلت DigitalOcean', unknown:true});
@@ -183,7 +185,7 @@ test('uncertain Linode member stops the batch and marks the rest not dispatched'
   assert.equal(state.calls.conflict, 0, 'timeouts are never classified as plan conflicts');
 });
 
-test('web create still reaches the DO adapter end to end with the same request contract', async () => {
+test('web create rejects legacy DO passwords before dispatch and uses no secret in metadata', async () => {
   const env = environment();
   const p = {id:'dc_web', type:'do', name:'Web', token:'fixture'};
   await env.KV.put('providers_123', JSON.stringify([p]));
@@ -194,20 +196,23 @@ test('web create still reaches the DO adapter end to end with the same request c
     if (o.method === 'POST') return Response.json({droplet:{id:55, name:'web-01', networks:{v4:[{type:'public', ip_address:'203.0.113.55'}]}}});
     return Response.json({id:55, name:'web-01', status:'active', ip:'203.0.113.55'});
   });
-  const res = await worker.fetch(request('/api/create-server', {
-    providerId:p.id, providerType:'do', name:'web-01', region:'fra1', size:'s-1vcpu-1gb', image:'ubuntu-24-04', password:'FixtureWeb12345'
-  }, 'admin', {'Idempotency-Key':'adapter-web-create-123'}), env, context);
+  const options={providerId:p.id, providerType:'do', name:'web-01', region:'fra1', size:'s-1vcpu-1gb', image:'ubuntu-24-04'};
+  const refused=await worker.fetch(request('/api/create-server',{...options,password:'FixtureWeb12345'},'admin',{'Idempotency-Key':'adapter-web-old-123'}),env,context);
+  assert.equal(refused.status,400);
+  assert.ok(!(await refused.text()).includes('FixtureWeb12345'));
+  assert.equal(calls.filter(c=>c.method==='POST').length,0);
+  const res = await worker.fetch(request('/api/create-server', options, 'admin', {'Idempotency-Key':'adapter-web-create-123'}), env, context);
   const data = await res.json();
   assert.equal(res.status, 202);
   const post = calls.find(c => c.method === 'POST' && String(c.url).includes('/droplets'));
   assert.ok(post, 'the DO create request was dispatched');
   const body = JSON.parse(post.body);
-  assert.deepEqual(Object.keys(body).sort(), ['backups', 'image', 'ipv6', 'monitoring', 'name', 'region', 'size', 'user_data']);
+  assert.deepEqual(Object.keys(body).sort(), ['backups', 'image', 'ipv6', 'monitoring', 'name', 'region', 'size']);
   assert.equal(body.region, 'fra1');
   assert.equal(body.size, 's-1vcpu-1gb');
   assert.equal(body.image, 'ubuntu-24-04');
   assert.equal(body.backups, false);
-  assert.ok(body.user_data.startsWith('#cloud-config\n'));
+  assert.ok(!Object.hasOwn(body,'user_data'));
   assert.equal(data.count, 1);
   assert.equal(data.servers[0].id, 55);
   assert.equal(data.servers[0].ip, '203.0.113.55');
@@ -241,7 +246,7 @@ test('web creation never posts after a name conflict or inconclusive read',async
     await env.KV.put('catalog5_do_'+p.id,JSON.stringify({regions:[{s:'fra1'}],sizes:[{s:'s-1vcpu-1gb',p:5}],images:[{s:'ubuntu-24-04'}]}));
     const calls=mockNetwork(()=>Response.json(inventory));
     const result=await worker.fetch(request('/api/create-server',{
-      providerId:p.id,providerType:'do',name:'web-01',region:'fra1',size:'s-1vcpu-1gb',image:'ubuntu-24-04',password:'FixtureWeb12345'
+      providerId:p.id,providerType:'do',name:'web-01',region:'fra1',size:'s-1vcpu-1gb',image:'ubuntu-24-04'
     },'admin',{'Idempotency-Key':'create-name-check-'+idx}),env,context);
     assert.equal(result.status,idx===0?409:503);
     assert.ok(calls.some(c=>c.method==='GET'&&c.url.includes('/droplets')));
@@ -252,6 +257,7 @@ test('web creation never posts after a name conflict or inconclusive read',async
 test('bot uses the same providers without synchronous IP lookups or backup overrides',async()=>{
   for(const type of ['do','linode']){
     const {ctx:c,state}=ctx();
+    if(type==='do')c.secret=null;
     c.provider={...provider,type};
     c.deferredIp=true;
     c.ipv6=false;
@@ -266,6 +272,7 @@ test('bot uses the same providers without synchronous IP lookups or backup overr
 
 test('missing DO batch members are uncertain and never classified as confirmed failures',async()=>{
   const {ctx:c,state}=ctx();
+  c.secret=null;
   c.names=['fixture-01','fixture-02'];
   state.responses.request.push({droplets:[{id:1,name:'fixture-01'}]});
   const out=await createAdapterFor('do').provision(c);
@@ -303,4 +310,13 @@ test('creation reads past 600 without changing dashboard bounds and refuses gaps
     assert.equal((await run('ok',['newname'])).ok,true);
     for(const mode of ['timeout','unavailable','drift'])assert.equal((await run(mode,['newname'])).unavailable,true);
   }
+});
+
+test('DO rejects custom passwords before dispatch and never embeds them in user data',async()=>{
+  const {ctx:c,state}=ctx();
+  c.secret='Synthetic'+crypto.randomUUID();
+  const result=await createAdapterFor('do').provision(c);
+  assert.ok(result.abort);
+  assert.equal(state.calls.request.length,0);
+  assert.ok(!JSON.stringify(result).includes(c.secret));
 });

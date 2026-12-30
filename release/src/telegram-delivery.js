@@ -6,7 +6,7 @@ async function tgApi(env, method, payload) {
     const timeoutMs = Math.max(0, Math.min(TG_TIMEOUT_MS, remaining(env)));
     if (!(timeoutMs > 0)) return { ok: false, status: 0, text: 'deadline-exhausted' };
     const res = await fetch(`https://api.telegram.org/bot${env.BOT_TOKEN}/${method}`, {
-      method: 'POST',
+      redirect: 'manual', method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(payload),
       signal: AbortSignal.timeout(timeoutMs)

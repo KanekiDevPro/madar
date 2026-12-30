@@ -30,10 +30,10 @@ test('provider response contracts reject missing IDs, error envelopes and invali
 });
 test('R05 DO create timeout retains durable unknown and blocks replay with a new key',async()=>{
  const e=environment(),p={...provider,type:'do'};await seed(e,p);const calls=mockCreateNetwork(()=>{throw Error('fixture timeout after acceptance');});
- const r=await worker.fetch(request('/api/create-server',{...body,providerType:'do'},'admin',{'Idempotency-Key':'create-timeout-123'}),e,context),data=await r.json();
+ const r=await worker.fetch(request('/api/create-server',{...body,providerType:'do',password:undefined},'admin',{'Idempotency-Key':'create-timeout-123'}),e,context),data=await r.json();
  assert.equal(data.operationState,'unknown');assert.equal(data.operationId,'create-timeout-123');assert.equal(data.unknown,true);assert.notEqual(data.safeToRetry,true);
  const receipt=await (await worker.fetch(request('/api/operation?providerId='+p.id+'&id='+data.operationId),e,context)).json();assert.equal(receipt.operation.state,'unknown');
- assert.equal((await worker.fetch(request('/api/create-server',{...body,providerType:'do'}),e,context)).status,409);assert.deepEqual(calls.map(call=>call.method),['GET','POST']);
+ assert.equal((await worker.fetch(request('/api/create-server',{...body,providerType:'do',password:undefined}),e,context)).status,409);assert.deepEqual(calls.map(call=>call.method),['GET','POST']);
 });
 test('R08 successful create returns accepted receipt; pre-dispatch failure alone is safe to retry',async()=>{
  for(const invalid of [false,true]){const e=environment();await seed(e);const calls=mockCreateNetwork((url,o)=>url.includes('telegram')?Response.json({ok:true,result:{message_id:1}}):o.method==='POST'?Response.json({id:99,label:'review'}):Response.json({id:99,label:'review',status:'running'}));
@@ -224,10 +224,14 @@ test('persistent operation history, safe web /api/operation/ack after reconcilia
  const spoof=await worker.fetch(request('/api/create-server',{...body,sshPublicKey:validSsh.replace('ssh-ed25519','ssh-rsa')},'admin',{'Idempotency-Key':'ssh-bad-2'}),e,context);
  assert.equal(spoof.status,400);
  assert.equal(lnPostBodies.length,0);
- const lnSshRes=await worker.fetch(request('/api/create-server',{...body,sshPublicKey:validSsh},'admin',{'Idempotency-Key':'ssh-ln-1'}),e,context);
+ const missing=await worker.fetch(request('/api/create-server',{...body,password:undefined}),e,context);
+ assert.equal(missing.status,400);
+ assert.equal(lnPostBodies.length,0);
+ const lnSshRes=await worker.fetch(request('/api/create-server',{...body,password:undefined,sshPublicKey:validSsh},'admin',{'Idempotency-Key':'ssh-ln-1'}),e,context);
  assert.equal(lnSshRes.status,202);
  assert.deepEqual(lnPostBodies[0].authorized_keys,[validSsh]);
- const doSshRes=await worker.fetch(request('/api/create-server',{...body,providerId:doProvider.id,providerType:'do',sshPublicKey:validSsh},'admin',{'Idempotency-Key':'ssh-do-1'}),e,context);
+ assert.equal('root_pass' in lnPostBodies[0],false);
+ const doSshRes=await worker.fetch(request('/api/create-server',{...body,providerId:doProvider.id,providerType:'do',password:undefined,sshPublicKey:validSsh},'admin',{'Idempotency-Key':'ssh-do-1'}),e,context);
  assert.equal(doSshRes.status,202);
  assert.match(doPostBodies[0].user_data,/ssh_authorized_keys:/);
  assert.ok(doPostBodies[0].user_data.includes(validSsh));

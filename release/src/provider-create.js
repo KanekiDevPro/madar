@@ -29,16 +29,10 @@ const doAdapter = {
     if (!ctx.deferredIp) body.backups = backups === true;
     if (names.length > 1) body.names = names;
     else body.name = names[0];
-    // Structured quoting (defense in depth; the charset policy already
-    // excludes quotes, so this can never break YAML). The SSH key is written
-    // whether or not a password was chosen: a key-only droplet must still be
-    // reachable with that key.
-    const keyBlock = sshKey ? `ssh_authorized_keys:\n  - ${yamlSingleQuoted(sshKey)}\n` : '';
-    if (secret) {
-      body.user_data = `#cloud-config\nchpasswd:\n  expire: false\n  users:\n    - name: root\n      password: ${yamlSingleQuoted(secret)}\n      type: text\nssh_pwauth: true\n${keyBlock}`;
-    } else if (keyBlock) {
-      body.user_data = `#cloud-config\n${keyBlock}`;
-    }
+    // Droplet user data remains accessible through metadata. Never put
+    // credentials there, including for old clients that still send a password.
+    if (secret != null) return {abort:{message:'رمز سفارشی برای DigitalOcean پذیرفته نمی‌شود.'}};
+    if (sshKey) body.user_data = `#cloud-config\nssh_authorized_keys:\n  - ${yamlSingleQuoted(sshKey)}\n`;
     const res = await request('/droplets', 'POST', body);
     if (res.error) {
       return { abort: { message: res.message || 'خطا در ایجاد دراپلت DigitalOcean', unknown: !!res.unknown || !!res.timeout } };
@@ -66,6 +60,7 @@ const linodeAdapter = {
   async provision(ctx) {
     const { provider, names, region, size, image, secret, sshKey, backups, request, describe, audit, record } = ctx;
     const created = [];
+    if (!secret && !sshKey) return {abort:{message:'کلید SSH یا رمز انتخابی لازم است.'}};
     const failed = [];
     let conflict = null;
     for (const name of names) {
@@ -74,7 +69,7 @@ const linodeAdapter = {
         region,
         type: size,
         image,
-        root_pass: secret,
+        ...(secret ? {root_pass:secret} : {}),
         booted: true,
         ...(ctx.deferredIp ? {} : { backups_enabled: backups === true }),
         ...(sshKey ? { authorized_keys: [sshKey] } : {}),

@@ -2049,15 +2049,15 @@
                 <label class="block font-bold text-xs sm:text-sm mb-2" style="color: var(--text-main);">۲. نام سرور (Hostname):</label>
                 <input type="text" id="createServerName" dir="ltr" placeholder="vpn-frankfurt-01" class="theme-inner w-full rounded-2xl p-3 outline-none text-left text-xs sm:text-sm border transition" style="color: var(--text-main); border-color: var(--border-color);">
               </div>
-              <div>
+              <div id="createPasswordGroup" hidden>
                 <div class="flex items-center justify-between mb-2">
-                  <label class="font-bold text-xs sm:text-sm" style="color: var(--text-main);">رمز عبور Root:</label>
+                  <label for="createServerPass" class="font-bold text-xs sm:text-sm" style="color: var(--text-main);">رمز عبور Root:</label>
                   <button type="button" onclick="generateCreateServerPassword()" class="text-xs text-sky-400 hover:text-sky-300 flex items-center gap-1 font-bold transition cursor-pointer">
                     <span class="theme-emoji text-sm">🎲</span>
                     <span>تولید رمز امن</span>
                   </button>
                 </div>
-                <input type="password" id="createServerPass" dir="ltr" required placeholder="الزامی برای ساخت وب (۱۲ تا ۶۴ کاراکتر، حرف و عدد)..." class="theme-inner w-full rounded-2xl p-3 outline-none text-left text-xs sm:text-sm border transition" style="color: var(--text-main); border-color: var(--border-color);">
+                <input type="password" id="createServerPass" dir="ltr" required disabled autocomplete="new-password" placeholder="الزامی برای ساخت وب (۱۲ تا ۶۴ کاراکتر، حرف و عدد)..." class="theme-inner w-full rounded-2xl p-3 outline-none text-left text-xs sm:text-sm border transition" style="color: var(--text-main); border-color: var(--border-color);">
               </div>
             </div>
 
@@ -3492,6 +3492,7 @@ const REGION_LABELS={"eu-central-1":"🇩🇪 فرانکفورت (AWS)","eu-west
     }
 
     function closeCreateServerModal() {
+      document.getElementById('createServerPass').value='';
       const m = document.getElementById("createServerModal");
       if (m) m.classList.add("hidden");
       const errBox = document.getElementById("createServerErrorMsg");
@@ -3957,6 +3958,10 @@ const REGION_LABELS={"eu-central-1":"🇩🇪 فرانکفورت (AWS)","eu-west
     }
 
     function setCreateModalProvider(pType) {
+      const field=document.getElementById('createServerPass');
+      if(createModalProvider!==pType || pType!=='linode')field.value='';
+      field.disabled=pType!=='linode';
+      document.getElementById('createPasswordGroup').hidden=field.disabled;
       createModalProvider = pType;
       createModalFamily = 'all';
       createModalRegionContinent = 'all';
@@ -4070,7 +4075,9 @@ const REGION_LABELS={"eu-central-1":"🇩🇪 فرانکفورت (AWS)","eu-west
       const region = document.getElementById("createServerRegion")?.value;
       const size = selectedPlanId || document.getElementById("createServerPlanValue")?.value;
       const image = document.getElementById("createServerImage")?.value;
-      const password = (document.getElementById("createServerPass")?.value || "").trim();
+      const passField=document.getElementById('createServerPass');
+      const password=createModalProvider==='linode'?passField.value:undefined;
+      if(createModalProvider==='linode'&&!passField.reportValidity())return;
       const ipv6 = document.getElementById("createServerIpv6")?.checked !== false;
       const monitoring = document.getElementById("createServerMonitoring")?.checked !== false;
       const backups = document.getElementById("createServerBackups")?.checked === true;
@@ -4106,7 +4113,9 @@ const REGION_LABELS={"eu-central-1":"🇩🇪 فرانکفورت (AWS)","eu-west
       const modalProviderId = modalProvider ? (modalProvider.id || modalProvider.providerId) : null;
 
       try {
+        passField.value='';
         const res = await fetch(getApiUrl('/api/create-server'), {
+          redirect: 'error',
           method: 'POST',
           headers: {...getAuthHeaders(), 'Idempotency-Key': crypto.randomUUID()},
           body: JSON.stringify({
@@ -4128,7 +4137,7 @@ const REGION_LABELS={"eu-central-1":"🇩🇪 فرانکفورت (AWS)","eu-west
           closeCreateServerModal();
           showCyberToast(data.message || `سرور ${name} با موفقیت ایجاد شد!`, "🚀");
           const createdNames = data.servers ? data.servers.map(s => s.name).join(', ') : name;
-          addTerminalLog(`[SERVER_DEPLOY] Created ${createdNames}; ${data.count}/${data.requested||count}; partial=${!!data.partial}; notification=${data.notification?.delivered===true}. رمز فقط همان مقدار انتخابی شماست و در لاگ ثبت نمی‌شود.`);
+          addTerminalLog(`[SERVER_DEPLOY] Created ${createdNames}; ${data.count}/${data.requested||count}; partial=${!!data.partial}; notification=${data.notification?.delivered===true}.`);
           if(data.partial)showCyberToast('ساخت ناقص است؛ '+(data.failed||[]).map(x=>x.name+': '+x.message).join(' | '),'⚠️');
           document.getElementById('createServerPass').value='';
           // Refresh list immediately
@@ -4575,7 +4584,7 @@ const REGION_LABELS={"eu-central-1":"🇩🇪 فرانکفورت (AWS)","eu-west
       try {
         // FIX: getApiUrl (same base as every other call), and an API error is
         // now an explicit error — never silently rendered as "no snapshots".
-        const res = await fetch(getApiUrl('/api/action'), {
+        const res = await fetch(getApiUrl('/api/action'), {redirect:'error',
           method: 'POST',
           headers: getAuthHeaders(),
           body: JSON.stringify({
@@ -5787,6 +5796,23 @@ function creditRunway(credit, hourly, expiry, nowMs=Date.now()) {
       }
     }
 
+    function askLinodePassword() {
+      return new Promise(resolve=>{
+        const box=document.createElement('dialog');
+        box.dir='rtl';
+        box.innerHTML='<form method="dialog"><label>رمز جدید (حداقل ۱۲ کاراکتر، حرف و عدد) <input dir="ltr" type="password" autocomplete="new-password" required minlength="12" maxlength="64"></label> <button value="ok">تأیید</button> <button value="cancel" formnovalidate>لغو</button></form>';
+        const input=box.querySelector('input');
+        box.addEventListener('close',()=>{
+          const secret=box.returnValue==='ok'?input.value:null;
+          input.value='';
+          box.remove();
+          resolve(secret);
+        },{once:true});
+        document.body.append(box);
+        box.showModal();
+      });
+    }
+
     async function executeLiveAction(action, param = null) {
       const it = serverInstances.find(x => nodeKey(x) === selectedNodeId);
       if (!it) return;
@@ -5802,11 +5828,11 @@ function creditRunway(credit, hourly, expiry, nowMs=Date.now()) {
       addTerminalLog(`[LIVE_DISPATCH] POST /api/action: { action: "${action}", id: "${it.id}", provider: "${it.provider}" }`);
 
       let password;
-      if(it.provider==='linode'&&['password_reset','rebuild'].includes(action)){password=prompt('رمز جدید انتخابی (حداقل ۱۲ کاراکتر، حرف و عدد):');if(!password)return;}
+      if(it.provider==='linode'&&['password_reset','rebuild'].includes(action)){password=await askLinodePassword();if(!password)return;}
       const confirmName=['destroy','rebuild'].includes(action)?prompt('نام دقیق سرور برای تأیید: '+it.name):undefined;
       if(['destroy','rebuild'].includes(action)&&confirmName!==it.name)return;
       try {
-        const res = await fetch(getApiUrl('/api/action'), {
+        const res = await fetch(getApiUrl('/api/action'), {redirect:'error',
           method: 'POST',
           headers: {...getAuthHeaders(),'Idempotency-Key':crypto.randomUUID()},
           body: JSON.stringify({
@@ -5891,7 +5917,8 @@ function creditRunway(credit, hourly, expiry, nowMs=Date.now()) {
   function lcCleanParam() {
     try {
       var u = new URL(window.location.href);
-      if (u.searchParams.has('bootstrap')) {
+      if (u.searchParams.has('bootstrap') || u.hash.startsWith('#bootstrap=')) {
+        if(u.hash.startsWith('#bootstrap='))u.hash='';
         u.searchParams.delete('bootstrap');
         window.history.replaceState({}, '', u.toString());
       }
@@ -5940,7 +5967,7 @@ function creditRunway(credit, hourly, expiry, nowMs=Date.now()) {
   async function lcExchange(what) {
     try { updateLiveStatus(false, 'در حال اتصال امن...'); } catch (e) {}
     try {
-      var res = await fetch(getApiUrl('/api/bootstrap'), {
+      var res = await fetch(getApiUrl('/api/bootstrap'), {redirect:'error',
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(typeof what === 'string' ? { bootstrap: what } : what)
@@ -6053,9 +6080,10 @@ function creditRunway(credit, hourly, expiry, nowMs=Date.now()) {
   }, true);
   function lcMaybe() {
     var b = '';
-    try { b = (new URLSearchParams(window.location.search).get('bootstrap') || '').trim(); } catch (e) { return; }
+    try { b = window.location.hash.startsWith('#bootstrap=') ? window.location.hash.slice(11) : (new URLSearchParams(window.location.search).get('bootstrap') || '').trim(); } catch (e) { return; }
     if (!b) { lcVerifyStored(); return; }
-    if (!lcValidFormat(b)) { lcCleanParam(); lcVerifyStored(); return; }
+    lcCleanParam();
+    if (!lcValidFormat(b)) { lcVerifyStored(); return; }
     // Fully automatic magic-link exchange (user flow: bot button -> connected).
     // The token is one-time, MAC-verified and audience-bound; a confirm dialog
     // here used to block the exchange in in-app browsers (e.g. Telegram's),

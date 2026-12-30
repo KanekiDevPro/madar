@@ -1,6 +1,14 @@
 # Changelog
 
-## Unreleased
+## 1.0.1 (unreleased)
+
+**If an older bot message contains a root password that still works, change it.** Updating Madar cannot invalidate an existing password or erase copies of a message.
+
+- Telegram no longer asks for or sends root passwords. To create a Linode from the bot, save a public SSH key in the panel first. The bot shows its fingerprint and checks the key again before creation. Use the panel for Linode password resets and rebuilds.
+- The panel accepts an SSH key alone for Linode. DigitalOcean requests no longer put passwords in droplet metadata. If you call the API directly, omit the DigitalOcean `password` field. Older clients that send a password receive HTTP 400.
+- New panel sign-in links carry the one-time code in the URL fragment. Existing links still expire on their original schedule. The error journal filters credentials on both read and write.
+
+## [v1.0.0](https://github.com/KanekiDevPro/madar/releases/tag/v1.0.0)
 
 - Telegram names the action on the confirmation button and explains the risk before a destructive change. Each recipient gets operation alerts in their own language when a preference is available.
 - The dashboard distinguishes costs that have yet to load, failed requests and totals that cannot be compared. The panel has clearer wording for sync status, alerts and incomplete Telegram messages.

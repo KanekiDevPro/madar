@@ -25,7 +25,7 @@ test('DigitalOcean catalog and create use provider image region and disk constra
   assert.deepEqual(cat.images.map(i=>i.s),['ubuntu-24-04-x64']);
   for (const [region,size,reason] of [['nyc1','s-50',/منطقه/],['fra1','s-25',/دیسک/]]) {
     const result = await h.handleApiCreateServerCore(request('/api/create-server',{
-      providerId:account.id,providerType:'do',name:'audit-create',password:'Example_123456',image:'fedora-new-x64',region,size
+      providerId:account.id,providerType:'do',name:'audit-create',image:'fedora-new-x64',region,size
     }),env);
     assert.equal(result.status,400);
     assert.match((await result.json()).message,reason);

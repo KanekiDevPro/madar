@@ -78,7 +78,7 @@ try{
   await page.locator('#new-server-button').click();
   await page.locator('#create-provider').selectOption('dc_local');
   await page.locator('#create-image option').first().waitFor({state:'attached'});
-  await page.locator('#create-password').fill('FixturePassword42');
+  await page.locator('#create-ssh-key').fill('ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIOMqqnkVzrm0SdG6UOoqKLsabgH5C9okWi0dh2l9GKJl fixture');
   await page.locator('#workspace-template-name').fill('قالب آزمایشی');
   const createWrites=[];
   page.on('request',request=>{
@@ -87,12 +87,13 @@ try{
   const [saved]=await Promise.all([responseFor(page,'/api/workspace/save'),page.locator(testId('template-save')).click()]);
   assert.equal(saved.status(),200);
   assert.equal(saved.request().postDataJSON().password,undefined);
+  assert.ok(!saved.request().postData().includes('ssh-ed25519'));
   await page.locator('#create-dialog [aria-label="بستن ساخت"]').click();
   await page.locator('#new-server-button').click();
   await page.locator('#workspace-template').selectOption({label:'قالب آزمایشی'});
   await page.locator(testId('template-apply')).click();
-  await page.locator('#create-password').waitFor();
-  assert.equal(await page.locator('#create-password').inputValue(),'');
+  await page.locator('#create-ssh-key').waitFor();
+  assert.equal(await page.locator('#create-ssh-key').inputValue(),'');
   assert.equal(await page.locator('#create-dialog [name=confirm]').isChecked(),false);
   assert.deepEqual(createWrites,[]);
   await page.locator('#create-dialog [aria-label="بستن ساخت"]').click();

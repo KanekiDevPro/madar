@@ -175,7 +175,7 @@ async function ec2Raw(provider, env, action, params) {
   if (!(ec2Timeout > 0)) return { error: true, timeout: true, notSent: true, message: '⏳ زمان عملیات تمام شد.' };
   try {
     const res = await fetch(signed.url, {
-      method: 'POST', headers: signed.headers, body: signed.body,
+      redirect: 'manual', method: 'POST', headers: signed.headers, body: signed.body,
       signal: AbortSignal.timeout(ec2Timeout)
     });
     const xml = await res.text();

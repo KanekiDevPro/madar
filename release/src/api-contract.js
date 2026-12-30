@@ -43,7 +43,7 @@ const fields = {
   '/api/aws/scope-migration': { providerId: 64, action: 16, previewDigest: 64 },
 };
 const bodyLimits = { '/api/backup/restore': 262144 };
-const required = { '/api/operation/ack': ['providerId', 'serverId', 'operationId'], '/api/operation/read': ['providerId', 'serverId', 'operationId'], '/api/action': ['providerId', 'serverId', 'action'], '/api/create-server': ['providerType', 'name', 'region', 'size', 'image', 'password'], '/api/bot-message': ['message'] };
+const required = { '/api/operation/ack': ['providerId', 'serverId', 'operationId'], '/api/operation/read': ['providerId', 'serverId', 'operationId'], '/api/action': ['providerId', 'serverId', 'action'], '/api/create-server': ['providerType', 'name', 'region', 'size', 'image'], '/api/bot-message': ['message'] };
 const queryFields = { '/api/servers': ['providerId'], '/api/billing': ['provider'], '/api/catalog': ['providerId', 'region'], '/api/operation': ['providerId', 'id', 'serverId', 'cursor'],  '/api/backup': ['page', 'prefix', 'scope', 'providerId'], '/api/backup/status': ['scope', 'providerId'], '/api/backup/retention/preview': ['scope', 'providerId'] };
 export function validateApiQuery(url) {
   const seen = new Set();

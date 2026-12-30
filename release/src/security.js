@@ -34,7 +34,7 @@ async function getEncryptionKey(env, usages) {
     const enc = new TextEncoder().encode(env.ENCRYPTION_KEY);
     const hash = await crypto.subtle.digest('SHA-256', enc);
     return await crypto.subtle.importKey('raw', hash, { name: 'AES-GCM' }, false, usages || ['encrypt', 'decrypt']);
-  } catch (e) { console.error('Encryption key import failed:', e.message); return null; }
+  } catch (e) { console.error('Encryption key import failed'); return null; }
 }
 async function getHmacKey(env) {
   if (!env.ENCRYPTION_KEY) return null;
@@ -42,7 +42,7 @@ async function getHmacKey(env) {
     const enc = new TextEncoder().encode('cbmac:' + env.ENCRYPTION_KEY);
     const hash = await crypto.subtle.digest('SHA-256', enc);
     return await crypto.subtle.importKey('raw', hash, { name: 'HMAC', hash: 'SHA-256' }, false, ['sign', 'verify']);
-  } catch (e) { console.error('HMAC key import failed:', e.message); return null; }
+  } catch (e) { console.error('HMAC key import failed'); return null; }
 }
 async function encryptToken(token, env) {
   // Fail closed: missing key or AES-GCM failure must never yield plaintext.
@@ -58,7 +58,7 @@ async function encryptToken(token, env) {
     let binary = '';
     combined.forEach(b => binary += String.fromCharCode(b));
     return 'enc:' + btoa(binary);
-  } catch (e) { console.error('Token encrypt failed:', e.message); return null; }
+  } catch (e) { console.error('Token encrypt failed'); return null; }
 }
 async function decryptToken(stored, env) {
   if (!stored || !stored.startsWith('enc:')) return stored;
@@ -70,49 +70,12 @@ async function decryptToken(stored, env) {
     for (let i = 0; i < binary.length; i++) bytes[i] = binary.charCodeAt(i);
     const plain = await crypto.subtle.decrypt({ name: 'AES-GCM', iv: bytes.slice(0, 12) }, key, bytes.slice(12));
     return new TextDecoder().decode(plain);
-  } catch (e) { console.error('Token decrypt failed:', e.message); return null; }
+  } catch (e) { console.error('Token decrypt failed'); return null; }
 }
 
 // ---------- رمز امن ----------
-const PASS_CHARSET = 'ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz23456789!@#$%^&*._-';
-// حداقل ۱۲ کاراکتر، فقط charset امن برای cloud-init/JSON، حداقل یک حرف و یک عدد (Linode رمز ضعیف را رد می‌کند)
 function isValidPassword(p) {
   return isValidProvisionPassword(p);
-}
-// بدون modulo bias (rejection sampling) و تضمین‌شده معتبر
-function fallbackPassword(length = 16) {
-  // No modulo bias, no padding fallback: rejection-sample the full charset
-  // until the policy is satisfied.
-  const limit = 256 - (256 % PASS_CHARSET.length);
-  for (let tries = 0; tries < 100; tries++) {
-    let out = '';
-    const bytes = crypto.getRandomValues(new Uint8Array(length * 2));
-    for (const b of bytes) {
-      if (b < limit) out += PASS_CHARSET[b % PASS_CHARSET.length];
-      if (out.length >= length) break;
-    }
-    if (isValidPassword(out)) return out;
-  }
-  // Practically unreachable; deterministic valid construction from crypto bytes.
-  const bytes = crypto.getRandomValues(new Uint8Array(4));
-  const pick = i => PASS_CHARSET[bytes[i] % PASS_CHARSET.length];
-  const out = 'Aa1!' + pick(0) + pick(1) + pick(2) + pick(3) + 'K9!b';
-  return isValidPassword(out) ? out.slice(0, length) : 'Aa1!K9!bAa1!K9!b';
-}
-function generateSecurePassword(length = 16) {
-  const limit = 256 - (256 % PASS_CHARSET.length);
-  for (let tries = 0; tries < 50; tries++) {
-    let out = '';
-    while (out.length < length) {
-      const bytes = crypto.getRandomValues(new Uint8Array(length * 2));
-      for (const b of bytes) {
-        if (b < limit) out += PASS_CHARSET[b % PASS_CHARSET.length];
-        if (out.length >= length) break;
-      }
-    }
-    if (isValidPassword(out)) return out;
-  }
-  return fallbackPassword(length); // مسیر عملاً هرگز — باز هم crypto-based
 }
 
 async function hmacHex(key, data) {
@@ -142,4 +105,4 @@ function safeEqualStr(a, b) {
   return diff === 0;
 }
 
-export { safeEqual, safeEqualStr, sha256Hex, hmacBytes, hmacHex, getEncryptionKey, getHmacKey, encryptToken, decryptToken, PASS_CHARSET, isValidPassword, fallbackPassword, generateSecurePassword, newSessionToken, randToken22, b64urlEncode, b64urlDecode, sessionMacInput };
+export { safeEqual, safeEqualStr, sha256Hex, hmacBytes, hmacHex, getEncryptionKey, getHmacKey, encryptToken, decryptToken, isValidPassword, newSessionToken, randToken22, b64urlEncode, b64urlDecode, sessionMacInput };

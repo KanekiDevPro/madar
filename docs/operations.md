@@ -27,7 +27,7 @@ All administrators must trust one another. The shared control-plane backup spans
 
 Restore cannot shorten a recorded session revocation or overwrite a pending warning. Restored resize receipts never start a workflow. Check the provider again before acknowledging a warning. If work remains, review the current state and submit a new request.
 
-When sending a credential in a private bot chat, check that your message disappears. If the prompt expires or Telegram refuses deletion, delete the message yourself.
+During account setup, check that your provider token disappears from the private chat. Never send a server password or private SSH key. If the prompt expires or Telegram refuses deletion, delete the message yourself.
 
 ## Installation checklist
 
@@ -42,7 +42,7 @@ When sending a credential in a private bot chat, check that your message disappe
 | `ADMIN_ID` | Comma-separated Telegram admin IDs. `ADMINS` is a fallback. Order matters for static login. |
 | `BOT_TOKEN`, `WEBHOOK_SECRET` | Separate private credentials for outgoing Telegram calls and inbound webhook authentication |
 | `ENCRYPTION_KEY` | High-entropy secret used for provider credential encryption and signing key derivation. Preserve separately for recovery. |
-| `APP_ORIGIN`, `PANEL_URL` | Canonical HTTPS origin and panel address. Keep them aligned. `DASHBOARD_URL` is a fallback for the panel address. |
+| `APP_ORIGIN`, `PANEL_URL` | Use the same HTTPS origin. Leave credentials, query strings and fragments out of the panel address. `DASHBOARD_URL` is a fallback for the panel address. |
 | `DASHBOARD_PASSWORD`, `DASHBOARD_READONLY_PASSWORD` | Optional static admin and viewer secrets. Never reuse demo values. |
 
 ## Routine checks

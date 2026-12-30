@@ -47,6 +47,12 @@ Approval records a decision. Running the reboot takes a separate confirmation fr
 
 Region, account permissions and current server state can narrow these options. Missing traffic samples stay unknown. Check the provider invoice for exact charges. AWS account identity migration needs [separate approval](docs/field-guide.md).
 
+### Signing in to a new server
+
+For Linode, save your **public SSH key** in the panel before creating a server in Telegram. Check the fingerprint and keep the matching private key on your device. The panel also accepts a password for Linode. Use the panel to reset it or rebuild the server.
+
+DigitalOcean handles initial access. You can add a public SSH key in the panel. If you used an older version, [check whether you need to change a password](SECURITY.md).
+
 ## Known limits
 
 Persian is the default. Use `/language en` in the bot or **EN** in the panel. A few provider prompts and validation errors still appear in Persian. Names and operator notes stay as entered. The map shows approximate locations.

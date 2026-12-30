@@ -88,11 +88,11 @@ test('English confirmation preserves cost, escaped identifiers and the original 
  const common={stCount:()=>1,escapeHtml:s=>s.replaceAll('<','&lt;')};
  const menu=createTelegramCreateMenu({...common,stOk:()=>true,wizCb:(...a)=>a.join('|'),sizeFamily:()=> 'shared',familyLabel:()=> 'Shared'});
  const aws=createTelegramAwsMenu({...common,awsFamilyFromType:()=> 'general',AWS_FAMILIES:{},awsPriceText:()=>'$5',awsPriceCaption:()=> 'هزینه'});
- const en=menu.buildConfirmText('do',cat,st,true,true);
+ const en=menu.buildConfirmText('do',cat,st,null,true);
  assert.match(en,/node&lt;/);assert.match(en,/\$8/);assert.doesNotMatch(en,/[آ-ی]/);
- assert.match(menu.buildConfirmText('do',cat,st,true),/تایید/);
- assert.equal(menu.confirmButtons(st,true,true)[0][0].callback_data,menu.confirmButtons(st,true)[0][0].callback_data);
- assert.equal(menu.confirmButtons(st,true,true)[0][1].text,'❌ Cancel');
+ assert.match(menu.buildConfirmText('do',cat,st,null),/تایید/);
+ assert.equal(menu.confirmButtons(st,'fixture-id',true)[0][0].callback_data,menu.confirmButtons(st,'fixture-id')[0][0].callback_data);
+ assert.equal(menu.confirmButtons(st,'fixture-id',true)[0][1].text,'❌ Cancel');
  const text=aws.buildAwsConfirmText(cat,st,{subnetId:'sub',sgIds:['sg'],keyCount:0},null,true);
  assert.match(text,/SSH/);assert.doesNotMatch(text,/[آ-ی]/);
 });
