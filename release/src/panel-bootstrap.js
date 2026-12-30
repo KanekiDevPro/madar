@@ -20,7 +20,7 @@ function livebootMacInput(token, o) {
 async function mintLiveBootstrap(userId, aud, env, meta) {
   try {
     if (!env || !getKv(env)) return null;
-    if (!aud || !/^https?:\/\//.test(String(aud))) return null;
+    if (!aud || !/^https:\/\//.test(String(aud))) return null;
     const hkey = await getHmacKey(env);
     if (!hkey) { console.error('mintLiveBootstrap refused: no HMAC key'); return null; }
     const token = newCbToken();

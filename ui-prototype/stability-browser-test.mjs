@@ -117,11 +117,11 @@ try{
    await page.setViewportSize({width:1440,height:1000});
  });
 
- await check('R11 colon password rejected before dispatch or clearing and corrected password remains usable',async()=>{
- let posted=0;await page.route('**/api/create-server',route=>{posted++;return route.fulfill({status:400,json:{ok:false,error:true,operationState:'failed',safeToRetry:true}});});
- await page.locator('#create-name').fill('test-fixture');await page.locator('#create-password').fill('Fixture:Password123');await page.locator('[name=confirm]').check();await page.getByRole('button',{name:'ارسال ساخت یک‌باره'}).click();
- assert.equal(posted,0);assert.equal(await page.locator('#create-password').inputValue(),'Fixture:Password123');assert.match(await page.locator('#create-error').innerText(),/فقط حروف/);
- await page.locator('#create-password').fill('Fixture_Password123');await page.getByRole('button',{name:'ارسال ساخت یک‌باره'}).click();await page.waitForFunction(()=>document.getElementById('toast').textContent.includes('پذیرفته نشد'));assert.equal(posted,1);
+ await check('DO omits passwords and offers a retry after a safe rejection',async()=>{
+ let posted=0;await page.route('**/api/create-server',route=>{posted++;assert.equal('password' in route.request().postDataJSON(),false);return route.fulfill({status:400,json:{ok:false,error:true,operationState:'failed',safeToRetry:true}});});
+ await page.locator('#create-name').fill('test-fixture');assert.equal(await page.locator('#create-password').count(),0);await page.locator('[name=confirm]').check();await page.getByRole('button',{name:'ارسال ساخت یک‌باره'}).click();
+
+ await page.waitForFunction(()=>document.getElementById('toast').textContent.includes('پذیرفته نشد'));assert.equal(posted,1);
  await page.getByRole('button',{name:'سرور جدید',exact:true}).click();assert.equal(await page.locator('#create-provider option[value=dc_local]').count(),1);await page.keyboard.press('Escape');
  });
  const data=await (await page.request.get(origin+'/api/servers',{headers:{'X-Auth-Key':'local-admin'}})).json();
@@ -365,6 +365,11 @@ try{
   await page.locator('.server-name, .server-card',{hasText:'ln-pw-95'}).click();
   await page.locator('#detail-dialog [data-verb="password_reset"]').click();
   const before=posts.length;
+  await page.locator('#action-password').fill('CancelledPass123');
+  await page.keyboard.press('Escape');
+  await page.locator('#action-password').waitFor({state:'detached'});
+  await page.locator('#detail-dialog [data-verb="password_reset"]').click();
+  assert.equal(await page.locator('#action-password').inputValue(),'');
   await page.locator('#action-password').fill('abcdefghijkl');
   await page.locator('#action-submit').click();
   assert.equal(posts.length,before);
@@ -402,6 +407,15 @@ try{
   await page.locator('#create-provider').selectOption('dc_ln');
   await page.locator('#create-ssh-key').waitFor();
   await page.locator('#create-name').fill('ln-ssh-node');
+  await page.locator('[name="confirm"]').check();
+  const submit=page.getByRole('button',{name:'ارسال ساخت یک‌باره'});
+  await submit.click();
+  assert.match(await page.locator('#create-error').innerText(),/کلید عمومی SSH یا رمز/);
+  await page.locator('#create-password').fill('Fixture:Password123');
+  await submit.click();
+  assert.equal(createPosts.length,0);
+  assert.equal(await page.locator('#create-password').inputValue(),'Fixture:Password123');
+  assert.match(await page.locator('#create-error').innerText(),/فقط حروف/);
   await page.locator('#create-password').fill('ValidPass123456!');
   await page.locator('#create-ssh-key').fill('invalid-ssh-key');
   await page.locator('[name="confirm"]').check();
@@ -409,11 +423,13 @@ try{
   assert.equal(createPosts.length,0);
   assert.match(await page.locator('#create-error').innerText(),/کلید عمومی SSH معتبر نیست/);
   const validSsh='ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIOMqqnkVzrm0SdG6UOoqKLsabgH5C9okWi0dh2l9GKJl ops@madar';
+  await page.locator('#create-password').fill('');
   await page.locator('#create-ssh-key').fill(validSsh);
   await page.getByRole('button',{name:'ارسال ساخت یک‌باره'}).click();
   await page.waitForFunction(()=>document.getElementById('toast').textContent.includes('نتیجهٔ ساخت'));
   assert.equal(createPosts.length,1);
   assert.equal(createPosts[0].sshPublicKey,validSsh);
+  assert.equal('password' in createPosts[0],false);
   await page.unroute('**/api/action');await page.unroute('**/api/catalog?*');await page.unroute('**/api/operation');await page.unroute('**/api/operation?*id=*');await page.unroute('**/api/operation/ack');await page.unroute('**/api/servers');await page.unroute('**/api/create-server');
  });
  assert.deepEqual(errors,[]);

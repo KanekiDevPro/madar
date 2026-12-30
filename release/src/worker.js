@@ -63,8 +63,8 @@ import { createAdapterFor } from './provider-create.js';
 import { actionAdapterFor } from './provider-actions.js';
 import { planResizeWorkflow, mapReceiptStep, evidenceSatisfied, resumeDecision } from './workflow.js';
 import { inventoryReadReason, readAdapterFor } from './provider-read.js';
-import { safeEqual, safeEqualStr, sha256Hex, hmacHex, getEncryptionKey, getHmacKey, encryptToken, decryptToken, isValidPassword, generateSecurePassword } from './security.js';
-import { createErrorThrottle, recordError, readLatestError, LAST_ERROR_TTL } from './error-journal.js';
+import { safeEqual, safeEqualStr, sha256Hex, hmacHex, getEncryptionKey, getHmacKey, encryptToken, decryptToken, isValidPassword } from './security.js';
+import { createErrorThrottle, recordError, readLatestError, sanitizeErrorText, LAST_ERROR_TTL } from './error-journal.js';
 const {mintSession,openSession}=panelSessions(getAdminIds,controlCall);
 const authenticatePrincipal=(request,env)=>verifyPanelPrincipal(request,env,openSession,getAdminIds);
 async function apiBody(request, env) { return env[API_BODY] || readApiBody(request, new URL(request.url).pathname); }
@@ -564,7 +564,7 @@ const LIST_PAGE_SIZE = 50;
 const API_TIMEOUT_MS = 12000;
 const TG_TIMEOUT_MS = 8000;
 const BUDGET_OPTS = [0, 25, 50, 100, 250]; // بودجه ماهانه مصرف (۰ = خاموش)
-const PASS_MIN = 12, PASS_MAX = 64;
+
 const SIZES_PER_FAMILY = 100;      // سقف عملی برای هر خانواده (عملاً همه‌ی پلن‌های API؛ چیزی حذف نمی‌شود)
 const MAX_SIZE_PRICE = 100000;    // سقف قیمت برداشته شد (همه‌ی پلن‌ها، حتی گران‌قیمت، نمایش داده می‌شوند)
 const SIZE_PAGE_SIZE = 15;        // صفحه‌بندی لیست سایزها (سقف ۱۰۰ دکمه تلگرام + خوانایی)
@@ -624,7 +624,7 @@ function wizCb(tag, name, ...fields) {
 function safeCallbackData(s) {
   const str = String(s ?? '');
   if (cbByteLen(str) <= TG_CALLBACK_LIMIT) return str;
-  console.error(`callback_data overflow (${cbByteLen(str)}B): ${str.slice(0, 40)}…; truncating`);
+  console.error(`callback_data overflow (${cbByteLen(str)}B); truncating`);
   return truncateToBytes(str, TG_CALLBACK_LIMIT);
 }
 
@@ -840,11 +840,11 @@ async function safeKvListKeys(prefix, env) {
     const res = await kv.list({ prefix, limit: 200 });
     const keys = (res && res.keys) || [];
     return keys.map(k => k && k.name).filter(Boolean);
-  } catch (e) { console.error('KV list error:', e.message); return null; }
+  } catch (e) { console.error('KV list error:', sanitizeErrorText(e)); return null; }
 }
 
 // ---------- استیت یکپارچه کاربر (فقط یک جریان در هر لحظه) ----------
-// { k: 'wiz', pv, cat, stage: 'name'|'pick'|'pwd'|'confirm', st?, pwd? } | { k:'add_dc', type } | { k:'destroy', id, name, pv } | { k:'rename', id, pv }
+// { k: 'wiz', pv, cat, stage: 'name'|'pick'|'ssh'|'count'|'confirm', st?, ssh? } | { k:'add_dc', type } | { k:'destroy', id, name, pv } | { k:'rename', id, pv }
 async function getState(userId, env) {
   const raw = await safeKvGet(`st_${userId}`, env);
   if (!raw) return null;
@@ -878,6 +878,7 @@ async function clearWizNet(userId, env) { await safeKvDelete(`wiznet_${userId}`,
 async function saveWiz(userId, wiz, env) {
   const slim = { ...wiz };
   delete slim.cat;
+  delete slim.pwd; // Never carry pre-1.0.1 password state into a new step.
   return setState(userId, slim, env);
 }
 // حذف فقط اگر چیزی هست (خواندن ارزان‌تر از نوشتن است)
@@ -905,7 +906,7 @@ function isValidSshPublicKey(k) {
   const s = String(k == null ? '' : k).trim();
   return s.length <= 1024 && !/[\r\n\x00-\x1f]/.test(s) && SSH_PUBKEY_RE.test(s);
 }
-function spoiler(secret) { return `<tg-spoiler><code>${escapeHtml(secret)}</code></tg-spoiler>`; }
+
 function isValidServerId(id) { return /^[0-9]+$/.test(String(id)) || isValidAwsInstanceId(id); }
 function isValidProviderId(id) { return /^dc_[A-Za-z0-9-]+$/.test(String(id)); }
 // DO: هاست‌نیم ۳ تا ۲۰ کاراکتر (حروف کوچک/عدد/خط‌تیره، نه در ابتدا/انتها)
@@ -974,7 +975,7 @@ async function mintCbToken(userId, payload, env) {
     rec.seal = rec.mac.slice(0, 12); // wire tag: first 12 hex chars of the MAC
     if (!(await safeKvPut(cbTokenKey(userId, token), JSON.stringify(rec), env, CBTOKEN_TTL))) return null;
     return { token, seal: rec.seal };
-  } catch (e) { console.error('mintCbToken failed:', e.message); return null; }
+  } catch (e) { console.error('mintCbToken failed:', sanitizeErrorText(e)); return null; }
 }
 function splitCbSeal(data) {
   // Wire format token.seal where seal is the 12-char HMAC prefix (48-bit
@@ -1662,7 +1663,7 @@ async function apiRequest(provider, endpoint, method = 'GET', body = null, env, 
     // تایم‌اوت از زمان باقی‌مانده‌ی درخواست تبعیت می‌کند (بدون کف اجباری)
     const timeoutMs = fetchTimeoutMs(env, API_TIMEOUT_MS);
     if (!(timeoutMs > 0)) return { error: true, timeout: true, notSent: true, message: "⏳ زمان عملیات تمام شد. لطفاً دوباره تلاش کنید." };
-    const res = await fetch(`${baseUrl}${endpoint}`, { ...options, signal: AbortSignal.timeout(timeoutMs) });
+    const res = await fetch(`${baseUrl}${endpoint}`, { ...options, redirect:'manual', signal: AbortSignal.timeout(timeoutMs) });
     const resText = await res.text();
     if (res.status === 429) {
       const wait=await providerCooldown(env,rateScope,providerRetryAt(res.headers));
@@ -1671,7 +1672,7 @@ async function apiRequest(provider, endpoint, method = 'GET', body = null, env, 
     if (!res.ok) {
       // Raw provider text is server-side diagnostics only; callers receive a
       // stable status code with no provider internals (no XML, no traces).
-      console.error(`API error: type=${provider.type} endpoint=${endpoint} status=${res.status}`);
+      console.error(`API error: type=${provider.type} method=${method} status=${res.status}`);
       return { error: true, status: res.status, message: `❌ خطا (${res.status}). لطفاً دوباره تلاش کنید.` };
     }
     if (!resText.trim()) {
@@ -1694,7 +1695,7 @@ async function apiRequest(provider, endpoint, method = 'GET', body = null, env, 
       return data;
     }
     catch (e) {
-      console.error(`API invalid JSON: type=${provider.type} endpoint=${endpoint} status=${res.status}`);
+      console.error(`API invalid JSON: type=${provider.type} method=${method} status=${res.status}`);
       if(method!=='GET')await controlCall(env,env.__controlUser,provider.id,{op:'uncertain'});
       return { error: true, unknown:method!=='GET', message: '❌ پاسخ نامعتبر از API دریافت شد.' };
     }
@@ -1723,7 +1724,7 @@ async function apiRequest(provider, endpoint, method = 'GET', body = null, env, 
     return res;
   } catch (e) {
     if(method!=='GET')await controlCall(env,env.__controlUser,provider.id,{op:'uncertain'});
-    console.error(`API network error: type=${provider.type} endpoint=${endpoint} err=${e.name}`);
+    console.error(`API network error: type=${provider.type} method=${method} err=${e.name}`);
     const isTimeout = /timeout|abort/i.test(e.name + ' ' + e.message);
     return { error: true, unknown:method!=='GET', timeout: isTimeout, message: '❌ خطای ارتباط با دیتاسنتر؛ نتیجهٔ عملیات را پیش از تکرار بررسی کنید.' };
   }
@@ -1923,15 +1924,55 @@ function expandBatchNames(type, base, count) {
     return c;
   });
 }
-function buildCountText(type, cat, baseSt, hasPassword, en=false) {
+// Only a key reference is kept in the wizard. Recompute the fingerprint
+// from the owner's current key before dispatch, including after a retry.
+async function botSshKeys(userId, env) {
+  const profile = await controlCall(env,userId,'auth',{op:'workspace-profile',action:'read'});
+  return profile.ok && Array.isArray(profile.keys) ? profile.keys.filter(k =>
+    /^[0-9a-f-]{36}$/i.test(k?.id) && k.fingerprint && typeof k.publicKey === 'string'
+  ) : [];
+}
+
+async function chooseLinodeKey(userId,chatId,messageId,wiz,st,env,origin) {
+  const en=botEnglish(env);
+  const keys=await botSshKeys(userId,env);
+  const reply=(text,buttons)=>messageId==null ? sendTelegramMessage(chatId,text,env,buttons)
+    : editTelegramMessage(chatId,messageId,text,env,buttons);
+  const buttons=[[{text:en?'Sign in to panel':'ورود به پنل',callback_data:'live_connect'}],
+    [{text:en?'Cancel':'لغو',callback_data:'wx'}]];
+  if(!keys.length){
+    await clearState(userId,env);
+    const link=botPanelLink('servers',null,en?'Open servers':'سرورها در پنل',env,origin,'\n');
+    return reply((en?'No SSH keys available. Save a public SSH key in the panel, or create the server there. Never send a root password in chat.':
+      'کلید SSH در دسترس نیست. در پنل کلید عمومی ذخیره کنید یا سرور را همان‌جا بسازید. رمز root را در چت نفرستید.')+link,buttons);
+  }
+  if(!await saveWiz(userId,{...wiz,stage:'ssh',st,ssh:undefined,confirmId:undefined},env)){
+    return reply(en?'Could not save the selection. Start again.':'ذخیرهٔ انتخاب ممکن نشد. دوباره شروع کنید.',buttons);
+  }
+  return reply(en?'Choose your saved public SSH key. You need the matching private key to sign in. No root password will be sent.':
+    'کلید عمومی SSH را انتخاب کنید. برای ورود به کلید خصوصی متناظر نیاز دارید. رمز root ارسال نمی‌شود.',
+    [...keys.map(k=>[{text:String(k.name).slice(0,40)+' · '+k.fingerprint.slice(-10),callback_data:'wssh|'+k.id}]),...buttons]);
+}
+
+function linodePanelAction(chatId,messageId,provider,id,action,env,origin) {
+  const en=botEnglish(env);
+  const hint=action==='rebuild'
+    ? (en?'Reinstall from the server panel. This erases the disk.':'نصب مجدد را از صفحهٔ سرور در پنل انجام دهید. این کار دیسک را پاک می‌کند.')
+    : (en?'Reset the password in the server panel while the Linode is powered off.':'برای بازنشانی رمز، سرور Linode باید خاموش باشد. رمز جدید را در صفحهٔ سرور در پنل تعیین کنید.');
+  const link=botPanelLink('servers',[provider.id,String(id)],en?'Server details':'جزئیات سرور',env,origin,'\n');
+  return editTelegramMessage(chatId,messageId,hint+(en?'\nNo operation was started. Never send a password in chat.':'\nعملیاتی شروع نشد. رمز را در چت نفرستید.')+link,env,
+    [[{text:en?'Sign in to panel':'ورود به پنل',callback_data:'live_connect'}],[{text:en?'Servers':'سرورها',callback_data:'list_droplets'}]]);
+}
+
+function buildCountText(type, cat, baseSt, en=false) {
   const size = cat.sizes[Number(baseSt.s)];
   const img = cat.images[Number(baseSt.i)];
   const region = cat.regions[Number(baseSt.r)];
-  if(en)return `🔢 <b>Instance count</b>\n\nBase name: <code>${escapeHtml(baseSt.name)}</code>\nRegion: ${escapeHtml(region?.n||'')}\nPlan: ${escapeHtml(size?.n||'')}\nImage: ${escapeHtml(img?.n||'')}${hasPassword?'\nPassword set':''}\n\nChoose a number from 1 to ${MAX_CREATE_COUNT}. Multiple instances use numbered names such as <code>${escapeHtml(baseSt.name)}-01</code>.`;
-  return `🔢 <b>تعداد نمونه‌ها</b>\n\n📝 نام پایه: <code>${escapeHtml(baseSt.name)}</code>\n📍 ${escapeHtml(region ? region.n : '')}\n💾 ${escapeHtml(size ? size.n : '')}\n💿 ${escapeHtml(img ? img.n : '')}${hasPassword ? '\n🔑 رمز: دارد' : ''}\n\nچند نمونه‌ی یکسان بسازم؟ (حداکثر ${MAX_CREATE_COUNT})\nنام‌ها خودکار شماره‌گذاری می‌شوند: <code>${escapeHtml(baseSt.name)}-01</code>، <code>${escapeHtml(baseSt.name)}-02</code>، ...\n\nیا عدد ۱ تا ${MAX_CREATE_COUNT} را ارسال کنید:`;
+  if(en)return `🔢 <b>Instance count</b>\n\nBase name: <code>${escapeHtml(baseSt.name)}</code>\nRegion: ${escapeHtml(region?.n||'')}\nPlan: ${escapeHtml(size?.n||'')}\nImage: ${escapeHtml(img?.n||'')}\n\nChoose a number from 1 to ${MAX_CREATE_COUNT}. Multiple instances use numbered names such as <code>${escapeHtml(baseSt.name)}-01</code>.`;
+  return `🔢 <b>تعداد نمونه‌ها</b>\n\n📝 نام پایه: <code>${escapeHtml(baseSt.name)}</code>\n📍 ${escapeHtml(region ? region.n : '')}\n💾 ${escapeHtml(size ? size.n : '')}\n💿 ${escapeHtml(img ? img.n : '')}\n\nچند نمونه‌ی یکسان بسازم؟ (حداکثر ${MAX_CREATE_COUNT})\nنام‌ها خودکار شماره‌گذاری می‌شوند: <code>${escapeHtml(baseSt.name)}-01</code>، <code>${escapeHtml(baseSt.name)}-02</code>، ...\n\nیا عدد ۱ تا ${MAX_CREATE_COUNT} را ارسال کنید:`;
 }
-function countButtons(baseSt, hasPassword, en=false) {
-  const h = hasPassword ? '1' : '0';
+function countButtons(baseSt, en=false) {
+  const h = '0'; // Retain the callback layout, reject legacy password flags.
   const rows = [];
   const btns = COUNT_OPTIONS.filter(n => n >= 1 && n <= MAX_CREATE_COUNT).map(n => ({ text: n === 1 ? '1️⃣ 1' : n === 2 ? '2️⃣ 2' : n === 3 ? '3️⃣ 3' : n === 5 ? '5️⃣ 5' : `🔢 ${n}`, callback_data: wizCb('wcpick', baseSt.name, baseSt.r, baseSt.s, baseSt.i, baseSt.v, h, n) }));
   // دو دکمه در هر ردیف برای فشردگی
@@ -1940,7 +1981,7 @@ function countButtons(baseSt, hasPassword, en=false) {
   return rows;
 }
 // مسیر مشترک count -> confirm (برای دکمه wcpick و ورودی دستی). useEdit=true برای callback، false برای پیام متنی.
-async function routeCountToConfirm(userId, chatId, messageId, provider, wiz, baseSt, count, hasPassword, env, useEdit) {
+async function routeCountToConfirm(userId, chatId, messageId, provider, wiz, baseSt, count, env, useEdit) {
   const st = { ...baseSt, c: String(count) };
   if (!stOk(wiz.cat, st, provider.type)) {
     await clearState(userId, env);
@@ -1967,31 +2008,32 @@ async function routeCountToConfirm(userId, chatId, messageId, provider, wiz, bas
     // change meaning if the catalog shifts between selection and confirmation.
     // The resolved slugs are pinned at confirm time and re-verified at `we`.
     const pin = { stS: wiz.cat.sizes[Number(st.s)] ? wiz.cat.sizes[Number(st.s)].s : null, stI: wiz.cat.images[Number(st.i)] ? wiz.cat.images[Number(st.i)].s : null };
-    if (!(await saveWiz(userId, { ...wiz, stage: 'confirm', st, pwd: undefined, ...pin }, env))) {
+    if (!(await saveWiz(userId, { ...wiz, stage: 'confirm', st, ...pin }, env))) {
       await clearState(userId, env);
       const m = '❌ ذخیره‌سازی KV ناموفق بود؛ تایید ثبت نشد. از اول شروع کنید.';
       if (useEdit) await editTelegramMessage(chatId, messageId, m, env, [[{ text: "🔙 منوی اصلی", callback_data: "main_menu" }]]);
       else await sendTelegramMessage(chatId, m, env, [[{ text: "🔙 منوی اصلی", callback_data: "main_menu" }]]);
       return;
     }
-    const kbConfirm = confirmButtons(st, false, botEnglish(env));
+    const kbConfirm = confirmButtons(st, null, botEnglish(env));
     if (keyNames.length > 1) kbConfirm.unshift([{ text: `🔑 Key: ${wizNet && wizNet.keyName ? wizNet.keyName : keyNames[0]} (${botEnglish(env)?'Change':'تغییر'})`, callback_data: wizCb('wkc', st.name, st.r, st.s, st.i, st.c) }]);
     const txt = buildAwsConfirmText(wiz.cat, st, wizNet, netErr, botEnglish(env));
     if (useEdit) await editTelegramMessage(chatId, messageId, txt, env, kbConfirm);
     else await sendTelegramMessage(chatId, txt, env, kbConfirm);
     return;
   }
-  // do / linode: رمز (اگر بود) حفظ می‌شود
-  const keepPwd = wiz.pwd && hasPassword ? wiz.pwd : (hasPassword ? wiz.pwd : undefined);
-  if (!(await saveWiz(userId, { ...wiz, stage: 'confirm', st, pwd: keepPwd }, env))) {
+  // Bind the final button to the exact confirmation including the SSH key.
+  const confirmId=crypto.randomUUID();
+  if (!(await saveWiz(userId, { ...wiz, stage: 'confirm', st, confirmId }, env))) {
+
     await clearState(userId, env);
     const m = '❌ ذخیره‌سازی KV ناموفق بود؛ تایید ثبت نشد. از اول شروع کنید.';
     if (useEdit) await editTelegramMessage(chatId, messageId, m, env, [[{ text: "🔙 منوی اصلی", callback_data: "main_menu" }]]);
     else await sendTelegramMessage(chatId, m, env, [[{ text: "🔙 منوی اصلی", callback_data: "main_menu" }]]);
     return;
   }
-  const txt = buildConfirmText(provider.type, wiz.cat, st, !!hasPassword, botEnglish(env));
-  const kb = confirmButtons(st, !!hasPassword, botEnglish(env));
+  const txt = buildConfirmText(provider.type, wiz.cat, st, wiz.ssh?.fingerprint, botEnglish(env));
+  const kb = confirmButtons(st, confirmId, botEnglish(env));
   if (useEdit) await editTelegramMessage(chatId, messageId, txt, env, kb);
   else await sendTelegramMessage(chatId, txt, env, kb);
 }
@@ -2021,7 +2063,7 @@ async function fetchServerIpStatus(provider, serverId, env) {
     }
     return { error: true, message: 'نوع دیتاسنتر مشخص نیست.' };
   } catch (e) {
-    return { error: true, message: String(e?.message || e).slice(0, 120) };
+    return { error: true, message: sanitizeErrorText(e,120) };
   }
 }
 function ipPollDelayMs(attempt) {
@@ -2034,15 +2076,15 @@ function ipPollDelayMs(attempt) {
 // removed as dead code to avoid implying an active/running gate that isn't enforced.
 // متن نهایی تک‌سرور برای updater (همان قالب executeCreate تا parse-error ندهد)
 function renderSingleIpText(o) {
-  // o: {baseName, serverId, ip, hwLine, passPart, priceLine, timedOut}
+  // o: {baseName, serverId, ip, hwLine, priceLine, timedOut}
   if(o.en){
     const ip=o.ip ? escapeHtml(o.ip) : 'Pending';
     const tail=o.ip ? '' : o.timedOut ? '\n\n⚠️ IP wait timed out. Check again below.' : '\n\n⏳ Waiting for an IP address. Check again shortly.';
-    return `🎉 <b>Server created</b>\n📝 Name · <code>${escapeHtml(o.baseName)}</code>\n🆔 ID: <code>${escapeHtml(o.serverId ?? '—')}</code>\n🌐 IP: <code>${ip}</code>${o.hwLine||''}\n${o.passPart||''}${o.priceLine||''}${tail}`;
+    return `🎉 <b>Server created</b>\n📝 Name · <code>${escapeHtml(o.baseName)}</code>\n🆔 ID: <code>${escapeHtml(o.serverId ?? '—')}</code>\n🌐 IP: <code>${ip}</code>${o.hwLine||''}${o.priceLine||''}${tail}`;
   }
   const ipPart = o.ip ? `<code>${escapeHtml(o.ip)}</code>` : '<code>در حال تخصیص</code>';
   const tail = o.ip ? '' : (o.timedOut ? '\n\n⚠️ زمان انتظار برای تخصیص IP تمام شد. با دکمهٔ زیر دوباره بررسی کنید.' : '\n\n⏳ IP هنوز تخصیص نیافته؛ در حال پیگیری خودکار... چند لحظه بعد «بررسی مجدد» را بزنید.');
-  return `🎉 <b>سرور ایجاد شد!</b>\n📝 نام: <code>${escapeHtml(o.baseName)}</code>\n🆔 ID: <code>${escapeHtml(o.serverId ?? '—')}</code>\n🌐 IP: ${ipPart}${o.hwLine || ''}\n${o.passPart || ''}${o.priceLine || ''}${tail}`;
+  return `🎉 <b>سرور ایجاد شد!</b>\n📝 نام: <code>${escapeHtml(o.baseName)}</code>\n🆔 ID: <code>${escapeHtml(o.serverId ?? '—')}</code>\n🌐 IP: ${ipPart}${o.hwLine || ''}${o.priceLine || ''}${tail}`;
 }
 async function singleIpKeyboard(userId, serverId, ipResolved, providerId, env) {
   if (!serverId) return [[{ text: botEnglish(env)?'📋 Servers':'📋 سرورها', callback_data: 'list_droplets' }]];
@@ -2055,14 +2097,14 @@ async function singleIpKeyboard(userId, serverId, ipResolved, providerId, env) {
 }
 const batchIpLine = (it, i, en) => `${i + 1}. <code>${escapeHtml(it.name)}</code> — ID <code>${escapeHtml(it.id)}</code> — 🌐 IP: ${it.ip ? `<code>${escapeHtml(it.ip)}</code>` : en ? '<code>Pending</code>' : '<code>در حال تخصیص</code>'}`;
 function renderBatchIpText(o) {
-  // o: {baseName, count, items:[{id,name,ip}], hwLine, passPart, priceLine, timedOut, allResolved}
+  // o: {baseName, count, items:[{id,name,ip}], hwLine, priceLine, timedOut, allResolved}
   const lines = o.items.map((it,i)=>batchIpLine(it,i,o.en));
   if(o.en){
     const tail=o.allResolved ? '' : o.timedOut ? '\n\n⚠️ IP wait timed out. Refresh to check again.' : '\n\n⏳ Waiting for IP addresses. Refresh shortly.';
-    return `🎉 <b>Servers created · ${o.items.length}</b>\n📝 Base name · <code>${escapeHtml(o.baseName)}</code>${o.hwLine||''}${o.priceLine||''}\n${o.passPart||''}\n\n${lines.join('\n')}${tail}`;
+    return `🎉 <b>Servers created · ${o.items.length}</b>\n📝 Base name · <code>${escapeHtml(o.baseName)}</code>${o.hwLine||''}${o.priceLine||''}\n\n${lines.join('\n')}${tail}`;
   }
   const tail = o.allResolved ? '' : (o.timedOut ? '\n\n⚠️ زمان انتظار برای تخصیص IP تمام شد. با دکمهٔ زیر دوباره بررسی کنید.' : '\n\n⏳ IPهای باقی‌مانده در حال پیگیری خودکار... چند لحظه بعد «🔄 بروزرسانی» را بزنید.');
-  return `🎉 <b>${o.items.length} سرور ایجاد شد!</b>\n📝 نام پایه: <code>${escapeHtml(o.baseName)}</code>${o.hwLine || ''}${o.priceLine || ''}\n${o.passPart || ''}\n\n${lines.join('\n')}${tail}`;
+  return `🎉 <b>${o.items.length} سرور ایجاد شد!</b>\n📝 نام پایه: <code>${escapeHtml(o.baseName)}</code>${o.hwLine || ''}${o.priceLine || ''}\n\n${lines.join('\n')}${tail}`;
 }
 async function batchIpKeyboard(userId, items, providerId, env) {
   const flat = [];
@@ -2081,7 +2123,7 @@ async function batchIpKeyboard(userId, items, providerId, env) {
 // با گلوگاه حداقل فاصله می‌زند تا 429 تلگرام نگیریم.
 async function backgroundIpPollSingle(env, provider, chatId, messageId, baseCtx, userId) {
   const cbUser = userId != null ? userId : baseCtx.userId;
-  // baseCtx: {baseName, serverId, hwLine, passPart, priceLine, providerId?}
+  // baseCtx: {baseName, serverId, hwLine, priceLine, providerId?}
   const maxMs = ipPollMaxMs(env);
   const start = Date.now();
   let attempt = 0;
@@ -2117,7 +2159,7 @@ async function backgroundIpPollSingle(env, provider, chatId, messageId, baseCtx,
 }
 async function backgroundIpPollBatch(env, provider, chatId, messageId, batchCtx, userId) {
   const cbUser = userId != null ? userId : batchCtx.userId;
-  // batchCtx: {baseName, items:[{id,name,ip}], hwLine, passPart, priceLine, providerId?}
+  // batchCtx: {baseName, items:[{id,name,ip}], hwLine, priceLine, providerId?}
   const maxMs = ipPollMaxMs(env);
   const start = Date.now();
   let attempt = 0;
@@ -2148,7 +2190,7 @@ async function backgroundIpPollBatch(env, provider, chatId, messageId, batchCtx,
       lastRendered = sig;
       const items = batchCtx.items.map(it => ({ ...it, ip: state.get(String(it.id)) || null }));
       const done = items.every(x => x.ip);
-      const text = renderBatchIpText({ en:botEnglish(env), baseName: batchCtx.baseName, items, hwLine: batchCtx.hwLine, passPart: batchCtx.passPart, priceLine: batchCtx.priceLine, timedOut: false, allResolved: done });
+      const text = renderBatchIpText({ en:botEnglish(env), baseName: batchCtx.baseName, items, hwLine: batchCtx.hwLine, priceLine: batchCtx.priceLine, timedOut: false, allResolved: done });
       await throttledEditTelegramMessage(chatId, messageId, text, env, await batchIpKeyboard(cbUser, items, batchCtx.providerId || (provider && provider.id), env));
       if (done) return;
     }
@@ -2157,7 +2199,7 @@ async function backgroundIpPollBatch(env, provider, chatId, messageId, batchCtx,
   }
   if (!allDone()) {
     const items = batchCtx.items.map(it => ({ ...it, ip: state.get(String(it.id)) || null }));
-    const text = renderBatchIpText({ en:botEnglish(env), baseName: batchCtx.baseName, items, hwLine: batchCtx.hwLine, passPart: batchCtx.passPart, priceLine: batchCtx.priceLine, timedOut: true, allResolved: false });
+    const text = renderBatchIpText({ en:botEnglish(env), baseName: batchCtx.baseName, items, hwLine: batchCtx.hwLine, priceLine: batchCtx.priceLine, timedOut: true, allResolved: false });
     await throttledEditTelegramMessage(chatId, messageId, text, env, await batchIpKeyboard(cbUser, items, batchCtx.providerId || (provider && provider.id), env));
   }
 }
@@ -2267,7 +2309,7 @@ async function registerIpWatch(userId, provider, chatId, messageId, entry, env) 
       chatId, messageId,
       baseName: entry.baseName || entry.name || sid,
       items: Array.isArray(entry.items) ? entry.items.map(x => ({ id: String(x.id), name: String(x.name || x.id), ip: x.ip || null })) : null,
-      hwLine: entry.hwLine || '', passPart: '', priceLine: entry.priceLine || '',
+      hwLine: entry.hwLine || '', priceLine: entry.priceLine || '',
       createdAt: (prev && prev.createdAt) || now, updatedAt: now, lastCheckAt: (prev && prev.lastCheckAt) || 0,
       deadlineAt: (prev && prev.deadlineAt) || (now + ipPollMaxMs(env)),
       done: false
@@ -2316,7 +2358,7 @@ async function registerIpWatch(userId, provider, chatId, messageId, entry, env) 
       } catch (e) { await noteError(userId, 'ipwatch:index', e, env); }
     } catch (e) { await noteError(userId, 'ipwatch:register', e, env); }
     return true;
-  } catch (e) { console.error('registerIpWatch error:', String(e?.message || e).slice(0, 120)); return false; }
+  } catch (e) { console.error('registerIpWatch error:', sanitizeErrorText(e,120)); return false; }
 }
 function ipPollMaxMs(env) {
   const o = env && Number(env.__ipPollMaxMs);
@@ -2342,16 +2384,17 @@ function scheduleBackgroundPoll(execCtx, task) {
   try {
     const run = () => {
       const p = typeof task === 'function' ? task() : task;
-      return Promise.resolve(p).catch(e => console.error('bg IP poll error:', String(e?.message || e).slice(0, 150)));
+      return Promise.resolve(p).catch(e => console.error('bg IP poll error:', sanitizeErrorText(e,150)));
     };
     if (execCtx && typeof execCtx.waitUntil === 'function') execCtx.waitUntil(run());
     else run();
-  } catch (e) { console.error('scheduleBackgroundPoll error:', String(e?.message || e).slice(0, 120)); }
+  } catch (e) { console.error('scheduleBackgroundPoll error:', sanitizeErrorText(e,120)); }
 }
 // استیت ویزارد معتبر برای همین پرووایدر
 async function getWiz(userId, provider, env) {
   const s = await getState(userId, env);
   if (!s || s.k !== 'wiz' || !provider || s.pv !== pvKey(provider)) return null;
+  if (s.stage==='pwd' || s.pwd) { await clearState(userId,env); return null; }
   const cat = await loadWizCat(userId, env);
   if (cat) return { ...s, cat };
   if (catOk(s.cat)) return s; // سازگاری با ویزاردهای در حال اجرای قبل از V4.2 (کاتالوگ داخل استیت)
@@ -2682,7 +2725,7 @@ async function handleApiServers(request, env) {
         }
       }
     } catch (e) {
-      console.error(`Error querying provider ${p.id}:`, e.message);
+      console.error(`Error querying provider ${p.id}:`, sanitizeErrorText(e));
       partialProviders.push({ providerId: p.id, type: p.type, reason: 'exception' });
     }
     const reason = (partialProviders.at(-1)?.providerId === p.id ? partialProviders.at(-1).reason : null) || null;
@@ -3500,7 +3543,7 @@ async function handleApiBilling(request, env) {
         else if (!missing.includes(p.type)) missing.push(p.type);
       }
     } catch (e) {
-      console.error(`Billing error for ${p.id}:`, e.message);
+      console.error(`Billing error for ${p.id}:`, sanitizeErrorText(e));
       if (p && p.type && !missing.includes(p.type)) missing.push(p.type);
     }
   }
@@ -3674,7 +3717,7 @@ async function resumeWorkflows(env) {
         if (!hasTime(env, 2000)) return;
         if (rec.workflow !== 'resize' || !Array.isArray(rec.plannedSteps) || rec.reviewed || rec.restoredWorkflow) continue;
         if (['succeeded', 'failed'].includes(rec.state)) continue;
-        try { await resumeOneWorkflow(userId, p, rec, eP); } catch (e) { console.error('workflow resume error:', String((e && e.message) || e).slice(0, 120)); }
+        try { await resumeOneWorkflow(userId, p, rec, eP); } catch (e) { console.error('workflow resume error:', sanitizeErrorText(e,120)); }
       }
     }
   }
@@ -3684,7 +3727,7 @@ function actionTargetAllowed(type,action,id) {
   if(type==='aws')return typeof id==='string'&&isValidAwsInstanceId(id);
   return (typeof id==='string'||Number.isSafeInteger(id))&&/^[0-9]+$/.test(String(id));
 }
-async function executeDirectAction(userId, provider, action, serverId, param, env) {
+async function executeDirectAction(userId, provider, action, serverId, param, env, provisionPassword = undefined) {
   if (!provider) return { error: true, message: 'دیتاسنتر یافت نشد.' };
   if (!ALLOWED_ACTIONS.includes(action)) return { error: true, message: 'اکشن نامعتبر است.' };
   // Defense in depth: no provider I/O for malformed resource ids (the web
@@ -3810,13 +3853,13 @@ async function executeDirectAction(userId, provider, action, serverId, param, en
       } else if (!actionAdapter) {
         return { error: true, message: 'عملیات ناشناخته.' };
       } else {
-        const rootPass = actionAdapter.acceptsRootPassword ? env.__provisionPassword : null;
+        const rootPass = actionAdapter.acceptsRootPassword ? provisionPassword : null;
         if (actionAdapter.acceptsRootPassword && !isValidPassword(rootPass)) return {error:true,message:'رمز جدید انتخابی برای نصب مجدد لازم است.'};
         const req = actionAdapter.rebuild(serverId, param, rootPass);
         const res = await apiRequest(provider, req.path, req.method, req.body, env);
         if (res.error) return { error: true, message: res.message };
         await addAudit(userId, env, { a: 'rebuild', id: serverId, p: provider.type, to: param });
-        // The generated secret is provisioned at the provider only; it is
+        // The chosen secret is provisioned at the provider only; it is
         // never returned through the Web API (see item 5).
         return { ok: true, message: actionAdapter.acceptsRootPassword ? `نصب مجدد با سیستم‌عامل ${param} آغاز شد. رمز روت انتخابی شما تنظیم شد.` : `نصب مجدد با سیستم‌عامل ${param} آغاز شد.` };
       }
@@ -3911,7 +3954,7 @@ async function executeDirectAction(userId, provider, action, serverId, param, en
       } else if (!actionAdapter) {
         return { error: true, message: 'عملیات ناشناخته.' };
       } else {
-        const rootPass = actionAdapter.acceptsRootPassword ? env.__provisionPassword : null;
+        const rootPass = actionAdapter.acceptsRootPassword ? provisionPassword : null;
         if (actionAdapter.acceptsRootPassword && !isValidPassword(rootPass)) return {error:true,message:'رمز جدید انتخابی لازم است.'};
         if (actionAdapter.requiresStoppedPasswordReset) {
           const detail=await getBasicDetails(provider,serverId,env);
@@ -3972,7 +4015,7 @@ async function handleApiCatalog(request, env) {
         source,
         ...(cat.fallback ? { fallback: true } : {}),
       };
-    } catch (e) { console.error(`Catalog error for ${p.id}:`, e.message); }
+    } catch (e) { console.error(`Catalog error for ${p.id}:`, sanitizeErrorText(e)); }
   }
   return jsonResponse({ ok: true, catalogs });
 }
@@ -4077,13 +4120,15 @@ async function handleApiCreateServerCore(request, env) {
   }
   // Local-only checks first (zero I/O): password policy needs no catalog data.
   let provisionSecret = null;
-  if (password != null && String(password).trim() !== '') {
-    provisionSecret = String(password).trim();
+  if (p.type === 'do') {
+    if (password != null && password !== '') return jsonResponse({error:true,message:'در DigitalOcean رمز سفارشی مجاز نیست. از کلید SSH یا روش ورود دیتاسنتر استفاده کنید.'},400);
+  } else if (password != null && password !== '') {
+    provisionSecret = password;
     if (!isValidPassword(provisionSecret)) {
       return jsonResponse({ error: true, message: 'رمز نامعتبر است (۱۲ تا ۶۴ کاراکتر، حداقل یک حرف و یک عدد).' }, 400);
     }
-  } else {
-    return jsonResponse({error:true,message:'رمز امن را در پنل تولید و ذخیره کنید؛ برای ساخت وب رمز انتخابی لازم است.'},400);
+  } else if (!validSshKey) {
+    return jsonResponse({error:true,message:'برای ساخت Linode کلید عمومی SSH یا رمز امن لازم است.'},400);
   }
   if([vRegion,vSize,vImage].some(v=>!v || v.length>128 || /[\s\x00-\x1f]/.test(v)))return jsonResponse({error:true,message:'قالب انتخاب نامعتبر است.'},400);
   const webCat = await getCatalog(p, env);
@@ -4150,7 +4195,7 @@ async function handleApiCreateServerCore(request, env) {
         `🧩 <b>پلن/سایز:</b> <code>${escapeHtml(size)}</code>`,
         `🌐 <b>شبکه IPv6:</b> ${ipv6 !== false ? '✅ فعال' : '❌ غیرفعال'}`,
         `💾 <b>پشتیبان‌گیری:</b> ${backups === true ? '✅ فعال' : '❌ غیرفعال'}`,
-        '🔑 <b>رمز root:</b> همان رمز انتخابی شما در پنل تنظیم شد.',
+        provisionSecret ? '🔑 رمز انتخابی به Linode ارسال شد.' : validSshKey ? '🔑 کلید عمومی SSH ارسال شد.' : 'دسترسی اولیه از طریق DigitalOcean است.',
         `━━━━━━━━━━━━━━━`,
         `📋 <b>سرورهای راه‌اندازی‌شده:</b>`
       ];
@@ -4162,7 +4207,7 @@ async function handleApiCreateServerCore(request, env) {
         notification={delivered:true};
       } catch (e) {
         notification={delivered:false,message:'سرور ایجاد شد ولی تحویل اعلان تأیید نشد.'};
-        console.warn('Telegram notify error:', e.message);
+        console.warn('Telegram notify error:', sanitizeErrorText(e));
       }
 
       // The provisioned secret is never serialized into API responses.
@@ -4523,9 +4568,12 @@ async function handleApiAction(request, baseEnv) {
 
 async function dispatchPanelAction(userId,b,key,env,timedScope=null){
   const {providerId,serverId,action,param}=b;
-  env.__provisionPassword=b.password;
+  // Passwords belong only to the provider request, never the receipt or environment.
+  if(action==='password_reset' && param!=null && param!=='')return jsonResponse({error:true},400);
+  if(b.password && !['password_reset','rebuild'].includes(action))return jsonResponse({error:true},400);
   const ps=await getProviders(userId,env),p=ps.find(x=>x.id===providerId);
   if(!p)return jsonResponse({error:true,message:'دیتاسنتر یافت نشد.'},404);
+  if(b.password && p.type!=='linode')return jsonResponse({error:true},400);
   if(action==='restore'&&(env.PANEL_LINODE_RESTORE!=='1'||p.type!=='linode'||!b.confirmName||!/^([1-9]\d*)$/.test(param)))return jsonResponse({error:true},400);
   if(!actionTargetAllowed(p.type,action,serverId))return jsonResponse({error:true,message:'شناسه یا اقدام برای این دیتاسنتر معتبر نیست.'},400);
   if(!DESTRUCTIVE_WEB_ACTIONS.has(action))return jsonResponse(await executeDirectAction(userId,p,action,serverId,param,env));
@@ -4562,7 +4610,7 @@ async function dispatchPanelAction(userId,b,key,env,timedScope=null){
     const recorded=await controlCall(env,userId,p.id,{op:'operation',id:key,value:rec});
     if(!recorded.ok){result={error:true,message:'ذخیرهٔ رسید ممکن نشد.'};return;}
     result=action==='restore'?await restoreLinodeBackup(userId,p,serverId,param,env,b.confirmName):
-      await executeDirectAction(userId,p,action,serverId,param,env);
+      await executeDirectAction(userId,p,action,serverId,param,env,b.password);
     if (env.__workflowPlan) Object.assign(rec, { workflow: env.__workflowPlan.workflow, plan: env.__workflowPlan.plan, restorePower: env.__workflowPlan.restorePower, plannedSteps: env.__workflowPlan.plannedSteps, initialState: env.__workflowPlan.initialState });
     const safety=await controlCall(env,userId,p.id,{op:'uncertainty'});
     const uncertain=!!safety.uncertain||!safety.ok;
@@ -4894,9 +4942,9 @@ export default {
     }
 
     const whOrigin=url.origin;
-    if(getKv(env) && !env.PANEL_URL && !env.DASHBOARD_URL) ctx.waitUntil(safeKvPut('worker_public_url',whOrigin,env));
+    if(url.protocol==='https:' && getKv(env) && !env.PANEL_URL && !env.DASHBOARD_URL) ctx.waitUntil(safeKvPut('worker_public_url',whOrigin,env));
     ctx.waitUntil(processUpdate(update, env, ctx, whOrigin).catch(e => {
-      console.error('Fatal Worker Error:', (e?.message || '').substring(0, 200));
+      console.error('Fatal Worker Error:', sanitizeErrorText(e,200));
     }));
     return new Response('OK', { status: 200 });
     } catch (error) {
@@ -4950,14 +4998,13 @@ async function processUpdateInner(update, baseEnv, execCtx, whOrigin) {
       userId = msg.from.id; text = msg.text || "";
     } else { return; }
 
+    if (chatType !== 'private' || String(chatId) !== String(userId)) {
+      if (isCallback) await answerCallbackQuery(callbackQueryId, "⛔️ فقط در چت خصوصی.", true, env);
+      return;
+    }
     if (!getAdminIds(env).includes(userId.toString())) {
       if (isCallback) await answerCallbackQuery(callbackQueryId, "⛔️ دسترسی غیرمجاز!", true, env);
       else if(chatType==='private')await handleDelegatedBotCommand(String(userId),chatId,text,env,whOrigin);
-      return;
-    }
-    // فقط چت خصوصی: IP و رمزها نباید در گروه چاپ شوند
-    if (chatType && chatType !== 'private') {
-      if (isCallback) await answerCallbackQuery(callbackQueryId, "⛔️ فقط در چت خصوصی.", true, env);
       return;
     }
     // Global callback dedupe (Phase 3 §12): Telegram may redeliver the same
@@ -4999,6 +5046,16 @@ async function processUpdateInner(update, baseEnv, execCtx, whOrigin) {
     if (isCallback && text.startsWith('help:')) {
       return showBotHelp(chatId,messageId,text.slice(5),env,whOrigin);
     }
+    // A user may reply to a prompt sent by 1.0.0. Discard the reply before
+    // navigation can interpret it as a command, even when deletion fails.
+    const state = isCallback ? null : await getState(userId,env);
+    if(state?.k==='wiz' && state.stage==='pwd'){
+      const deleted=await deleteTelegramMessage(chatId,messageId,env);
+      await clearState(userId,env);
+      const hint=en?'This password prompt expired. Use the panel or an SSH key. If the password was in use, change it.':
+        'درخواست رمز قبلی منقضی شد. از پنل یا کلید SSH استفاده کنید. اگر رمز فعال بود، آن را تغییر دهید.';
+      return sendTelegramMessage(chatId,hint+(deleted?'':en?'\nDelete your message manually.':'\nپیام خود را دستی پاک کنید.'),env);
+    }
     if(!isCallback&&await handleNavigation({text,userId,chatId,messageId,env,whOrigin,execCtx},{
       showBotHelp,configureBotMenu,clearStateIfAny,getKv,sendTelegramMessage,botAccountSelection,showMainMenu,trustBotCommand,showDashboard,showAuditLog,showLanguage,showDiagnostics
     }))return;
@@ -5009,35 +5066,8 @@ async function processUpdateInner(update, baseEnv, execCtx, whOrigin) {
 
     // ===================== پیام متنی =====================
     if (!isCallback) {
-      const state = await getState(userId, env);
+
       if (!state) return;
-
-      // --- رمز ویزارد ---
-      if (state.k === 'wiz' && state.stage === 'pwd') {
-        // هر پیامی در این مرحله احتمالاً رمز است؛ قبل از هر قضاوتی حذف می‌شود
-        const deleted = await deleteTelegramMessage(chatId, messageId, env);
-        const warnDel = deleted ? '' : en?'\n\n⚠️ Please delete your password message. Automatic deletion failed.':'\n\n⚠️ پیام رمز حذف خودکار نشد؛ لطفاً خودتان آن را از چت پاک کنید.';
-        if (!provider || state.pv !== pv) { await clearState(userId, env); return sendTelegramMessage(chatId, (en?`❌ Account changed or session expired. Use /start.`:"❌ دیتاسنتر فعال تغییر کرده یا جریان منقضی شده. از /start شروع کنید.") + warnDel, env); }
-        const trimmed = text.trim();
-        if (!isValidPassword(trimmed)) {
-          await sendTelegramMessage(chatId, (en?`❌ Use ${PASS_MIN}–${PASS_MAX} characters with at least one letter and one digit. Use English letters, digits and <code>!@#$%^&amp;*._-</code> only. Try again.`:`❌ رمز نامعتبر! ${PASS_MIN} تا ${PASS_MAX} کاراکتر، حداقل یک حرف و یک عدد؛ فقط حروف انگلیسی، اعداد و نمادهای <code>!@#$%^&*._-</code>\n\nدوباره ارسال کنید:`) + warnDel, env, [[{ text: en?"❌ Cancel":"❌ لغو", callback_data: "wx" }]]);
-          return;
-        }
-        const wiz0 = await getWiz(userId, provider, env);
-        if (!wiz0) return sendTelegramMessage(chatId, (en?`❌ Creation session expired. Use /start.`:"❌ جریان ساخت منقضی شده. از /start شروع کنید.") + warnDel, env);
-        if (!stOk(wiz0.cat, state.st, provider.type)) { await clearState(userId, env); return sendTelegramMessage(chatId, (en?`❌ Invalid creation options. Start again.`:"❌ داده‌های ساخت نامعتبر است.") + warnDel, env); }
-        const encPwd = await encryptToken(trimmed, env);
-        if (typeof encPwd !== 'string' || !encPwd.startsWith('enc:')) {
-          return sendTelegramMessage(chatId, (en?`❌ Encryption failed. Password not saved. Check ENCRYPTION_KEY.`:"❌ رمزنگاری رمز ناموفق بود (ENCRYPTION_KEY؟). رمز ذخیره نشد؛ دوباره تلاش کنید.") + warnDel, env);
-        }
-        const baseSt = { ...state.st };
-        // Fresh selection has no batch count yet.
-        const ok = await saveWiz(userId, { ...state, stage: 'count', st: baseSt, pwd: encPwd }, env);
-        if (!ok) return sendTelegramMessage(chatId, (en?`⚠️ KV write failed. Password not saved. Try again.`:"⚠️ ذخیره‌سازی KV ناموفق بود؛ رمز ذخیره نشد. لطفاً دوباره تلاش کنید.") + warnDel, env);
-
-        await sendTelegramMessage(chatId, buildCountText(provider.type, wiz0.cat, baseSt, true,en) + warnDel, env, countButtons(baseSt, true,en));
-        return;
-      }
 
       // --- تعداد batch (Feature 1): ورودی عددی دستی ۱ تا MAX_CREATE_COUNT ---
       if (state.k === 'wiz' && state.stage === 'count') {
@@ -5049,12 +5079,12 @@ async function processUpdateInner(update, baseEnv, execCtx, whOrigin) {
         if (!stOk(wizC.cat, baseSt, provider.type)) { await clearState(userId, env); return sendTelegramMessage(chatId, (en?`❌ Invalid creation options. Start again.`:"❌ داده‌های ساخت نامعتبر است."), env); }
         const n = normalizeCount(text);
         if (n == null) {
-          await sendTelegramMessage(chatId, (en?`❌ Send a whole number from 1 to ${MAX_CREATE_COUNT}.`:`❌ عدد نامعتبر است. عدد صحیح ۱ تا ${MAX_CREATE_COUNT} ارسال کنید:`), env, countButtons(baseSt, !!wizC.pwd,en));
+          await sendTelegramMessage(chatId, (en?`❌ Send a whole number from 1 to ${MAX_CREATE_COUNT}.`:`❌ عدد نامعتبر است. عدد صحیح ۱ تا ${MAX_CREATE_COUNT} ارسال کنید:`), env, countButtons(baseSt, en));
           return;
         }
         // مسیریابی به تایید نهایی (با resolve شبکه برای AWS) — پیام جدید (useEdit=false)
-        const hasPwd = !!(wizC.pwd && provider.type !== 'aws');
-        await routeCountToConfirm(userId, chatId, messageId, provider, wizC, baseSt, n, hasPwd, env, false);
+
+        await routeCountToConfirm(userId, chatId, messageId, provider, wizC, baseSt, n, env, false);
         return;
       }
 
@@ -5174,9 +5204,9 @@ async function processUpdateInner(update, baseEnv, execCtx, whOrigin) {
           const st={...state.selection,name,v:'1'};
           if(!stOk(wizN.cat,st,provider.type)||!await saveWiz(userId,{...state,stage:'pick'},env))
             return creationInvalid(chatId,null,userId,env);
-          const isDO=provider.type==='do';
-          const keyboard=isDO?ipv6Buttons(name,st.r,st.s,st.i,en):passwordChoiceButtons(name,st.r,st.s,st.i,'1',en);
-          return sendTelegramMessage(chatId,en?(isDO?'Enable IPv6?':'Root password?'):isDO?'🌐 IPv6 فعال شود؟':'🔑 رمز عبور Root؟',env,keyboard);
+          if(provider.type==='linode')return chooseLinodeKey(userId,chatId,null,wizN,st,env,whOrigin);
+          return sendTelegramMessage(chatId,en?'Enable IPv6?':'🌐 IPv6 فعال شود؟',env,ipv6Buttons(name,st.r,st.s,st.i,en));
+
         }
         if (provider.type === 'do' && state.snap) {
           const rr = wizN.cat.regions.findIndex(r => String(r.s) === String(state.snap.region));
@@ -5259,14 +5289,21 @@ async function processUpdateInner(update, baseEnv, execCtx, whOrigin) {
       // patch can ever resurrect a consumed token.
       const panelUrl = env.PANEL_URL || env.DASHBOARD_URL || (await safeKvGet('worker_public_url', env));
       if (!panelUrl || !panelUrl.startsWith('http')) return editTelegramMessage(chatId, messageId, (en?"❌ Open the dashboard in your browser to register its address, then retry.":"❌ آدرس داشبورد مشخص نیست. ابتدا آدرس داشبورد همین ورکر را در مرورگر باز کنید تا آدرس ذخیره شود، بعد دوباره تلاش کنید."), env, [[{ text: (en?"🔙 Main menu":"🔙 منوی اصلی"), callback_data: "main_menu" }]]);
-      let aud = '';
-      try { aud = new URL(panelUrl).origin; } catch { aud = ''; }
+      let target;
+      try {
+        const url = new URL(panelUrl);
+        if (url.protocol === 'https:' && !url.username && !url.password && !url.search && !url.hash) target = url;
+      } catch { /* Reject invalid configuration before minting anything. */ }
+      const aud = target?.origin;
       if (!aud) return editTelegramMessage(chatId, messageId, (en?"❌ Invalid panel address.":"❌ آدرس داشبورد نامعتبر است."), env, [[{ text: (en?"🔙 Main menu":"🔙 منوی اصلی"), callback_data: "main_menu" }]]);
       const mid = await sendTelegramMessage(chatId, (en?"🔗 <b>Secure panel access</b>\n\nCreating a single-use link…" :`🔗 <b>اتصال امن داشبورد</b>\n\nدر حال صدور لینک یک‌بارمصرف…`), env, []);
       if (typeof mid !== 'number') return editTelegramMessage(chatId, messageId, (en?"❌ Could not send the message. Try again.":"❌ ارسال پیام تلگرام ناموفق بود. دوباره تلاش کنید."), env, [[{ text: (en?"🔙 Main menu":"🔙 منوی اصلی"), callback_data: "main_menu" }]]);
       const boot = await mintLiveBootstrap(userId, aud, env, { chat: Number(chatId), msg: mid });
       if (!boot) return editTelegramMessage(chatId, mid, (en?"❌ Unable to create a link. Check ENCRYPTION_KEY.":"❌ صدور لینک اتصال ممکن نشد (ENCRYPTION_KEY روی ورکر تنظیم نشده است؟)."), env, [[{ text: (en?"🔙 Main menu":"🔙 منوی اصلی"), callback_data: "main_menu" }]]);
-      const link = `${panelUrl.replace(/\/+$/, '')}/?bootstrap=${boot.token}.${boot.seal}`;
+      // Fragments stay in the browser and out of HTTP request URLs and access logs.
+      target.pathname = target.pathname.replace(/\/+$/, '') + '/';
+      target.hash = 'bootstrap=' + boot.token + '.' + boot.seal;
+      const link = target.href;
       await addAudit(userId, env, { a: 'live_bootstrap_mint', id: 'NOC-WEB', p: 'webauth' });
       return editTelegramMessage(chatId, mid, (en?"🔗 <b>Secure panel access</b>\n\nUse the button once within 30 minutes to sign in. If the link fails, send /password for a five-minute password.\n⚠️ Never forward this message. Delete it after signing in.":`🔗 <b>اتصال امن داشبورد</b>\n\nروی دکمه زیر بزنید تا بدون وارد کردن رمز وارد پنل شوید:\n\n⏳ این لینک <b>۳۰ دقیقه</b> اعتبار دارد و <b>یک‌بار مصرف</b> است (دکمه را دوبار نزنید).\n\n💡 اگر لینک کار نکرد، دستور <code>/password</code> را بفرستید و رمز ۵ دقیقه‌ای را در پنل وارد کنید.\n⚠️ آن را برای کسی فوروارد نکنید و بعد از اتصال، پیام را پاک کنید.`), env, [[{ text: (en?"🚀 Open panel":"🚀 اتصال به داشبورد"), url: link }]]);
     }
@@ -5514,7 +5551,7 @@ async function processUpdateInner(update, baseEnv, execCtx, whOrigin) {
         }
         const det = await getBasicDetails(rp, rs, env);
         if (det.error) return editTelegramMessage(chatId, messageId, `${en ? "❌ Error\n" : "❌ خطا:\n"}${det.message}`, env, [[{ text: (en ? "🔙 List" : "🔙 لیست"), callback_data: "list_droplets" }]]);
-        const txt = renderSingleIpText({ en:botEnglish(env), baseName: det.name || rs, serverId: rs, ip: cur.ip || null, hwLine: "", passPart: "", priceLine: "", timedOut: false });
+        const txt = renderSingleIpText({ en:botEnglish(env), baseName: det.name || rs, serverId: rs, ip: cur.ip || null, hwLine: "", priceLine: "", timedOut: false });
         await editTelegramMessage(chatId, messageId, txt, env, await singleIpKeyboard(userId, rs, !!cur.ip, rp.id, env));
         return;
       }
@@ -5566,7 +5603,7 @@ async function processUpdateInner(update, baseEnv, execCtx, whOrigin) {
       const det = await getBasicDetails(bp, id, env);
       if (det.error) return editTelegramMessage(chatId, messageId, `${en ? "❌ Error\n" : "❌ خطا:\n"}${det.message}`, env, [[{ text: (en ? "🔙 List" : "🔙 لیست"), callback_data: "list_droplets" }]]);
       const nm = det.name || id;
-      const txt = renderSingleIpText({ en:botEnglish(env), baseName: nm, serverId: id, ip: cur.ip || null, hwLine: "", passPart: "", priceLine: "", timedOut: false });
+      const txt = renderSingleIpText({ en:botEnglish(env), baseName: nm, serverId: id, ip: cur.ip || null, hwLine: "", priceLine: "", timedOut: false });
       await editTelegramMessage(chatId, messageId, txt, env, await singleIpKeyboard(userId, id, !!cur.ip, bp.id, env));
     }
     else if (tag === "ask") {
@@ -5575,6 +5612,8 @@ async function processUpdateInner(update, baseEnv, execCtx, whOrigin) {
       else { action = parts[1]; id = parts[2]; }
       if (!(await needProvider(boundPid))) return;
       if (!isValidServerId(id)) return editTelegramMessage(chatId, messageId, (en ? "❌ Invalid request." : "❌ درخواست نامعتبر است."), env, [[{ text: (en ? "🔙 Back" : "🔙 بازگشت"), callback_data: "main_menu" }]]);
+      if(cbP().type==='linode' && ['password_reset','rebuild'].includes(action))
+        return linodePanelAction(chatId,messageId,cbP(),id,action,env,whOrigin);
       if (boundPid) {
         // Operate on the validated callback provider, with matching pv binding.
         const bp2 = cbP();
@@ -5589,9 +5628,8 @@ async function processUpdateInner(update, baseEnv, execCtx, whOrigin) {
           return editTelegramMessage(chatId, messageId, (en ? "ℹ️ AWS uses the key pair selected at launch. A root password reset is unavailable." : "ℹ️ در AWS ورود با Key Pair انجام می‌شود و «ریست رمز Root» وجود ندارد.\n\nبرای دسترسی، از همان کلیدی که هنگام ساخت انتخاب شد استفاده کنید."), env, [[{ text: (en ? "🔙 Back" : "🔙 بازگشت"), callback_data: await cbInfo(userId, bp2.id, id, env) }]]);
         }
         if (action === 'password_reset') {
-          extra2 = bp2.type === 'do'
-            ? (en ? "ℹ️ DigitalOcean will power-cycle the server and email the new password to the account owner." : "ℹ️ رمز جدید به ایمیل حساب DigitalOcean ارسال می‌شود و سرور یک بار power-cycle می‌شود.")
-            : (en ? "ℹ️ The Linode must be off. The new password will be shown here." : "ℹ️ در Linode سرور باید خاموش باشد؛ رمز جدید همین‌جا نمایش داده می‌شود.");
+          extra2 = (en ? "ℹ️ DigitalOcean will power-cycle the server and email the new password to the account owner." : "ℹ️ رمز جدید به ایمیل حساب DigitalOcean ارسال می‌شود و سرور یک بار power-cycle می‌شود.");
+
         } else if (action === 'snapshot' && bp2.type === 'do') extra2 = en ? "ℹ️ DigitalOcean snapshot storage costs extra. This can take several minutes." : "ℹ️ اسنپ‌شات DO هزینه‌ی ذخیره‌سازی دارد و ممکن است چند دقیقه طول بکشد.";
         else if (action === 'snapshot' && bp2.type === 'aws') extra2 = en ? "ℹ️ All attached EBS volumes will be snapshotted. Storage charges apply." : "ℹ️ از همه‌ی والیوم‌های EBS متصل به نمونه اسنپ‌شات گرفته می‌شود (هزینه‌ی ذخیره‌سازی دارد).";
         await showConfirmAction(chatId, messageId, action, id, extra2, null, env, bp2.id, userId);
@@ -5608,9 +5646,8 @@ async function processUpdateInner(update, baseEnv, execCtx, whOrigin) {
         return editTelegramMessage(chatId, messageId, (en ? "ℹ️ AWS uses the key pair selected at launch. A root password reset is unavailable." : "ℹ️ در AWS ورود با Key Pair انجام می‌شود و «ریست رمز Root» وجود ندارد.\n\nبرای دسترسی، از همان کلیدی که هنگام ساخت انتخاب شد استفاده کنید."), env, [[{ text: (en ? "🔙 Back" : "🔙 بازگشت"), callback_data: await cbInfo(userId, provider.id, id, env) }]]);
       }
       if (action === 'password_reset') {
-        extra = provider.type === 'do'
-          ? (en ? "ℹ️ DigitalOcean will power-cycle the server and email the new password to the account owner." : "ℹ️ رمز جدید به ایمیل حساب DigitalOcean ارسال می‌شود و سرور یک بار power-cycle می‌شود.")
-          : (en ? "ℹ️ The Linode must be off. The new password will be shown here." : "ℹ️ در Linode سرور باید خاموش باشد؛ رمز جدید همین‌جا نمایش داده می‌شود.");
+          extra = (en ? "ℹ️ DigitalOcean will power-cycle the server and email the new password to the account owner." : "ℹ️ رمز جدید به ایمیل حساب DigitalOcean ارسال می‌شود و سرور یک بار power-cycle می‌شود.");
+
       } else if (action === 'snapshot' && provider.type === 'do') extra = en ? "ℹ️ DigitalOcean snapshot storage costs extra. This can take several minutes." : "ℹ️ اسنپ‌شات DO هزینه‌ی ذخیره‌سازی دارد و ممکن است چند دقیقه طول بکشد.";
       else if (action === 'snapshot' && provider.type === 'aws') extra = en ? "ℹ️ All attached EBS volumes will be snapshotted. Storage charges apply." : "ℹ️ از همه‌ی والیوم‌های EBS متصل به نمونه اسنپ‌شات گرفته می‌شود (هزینه‌ی ذخیره‌سازی دارد).";
       await showConfirmAction(chatId, messageId, action, id, extra, null, env, provider.id, userId);
@@ -5625,6 +5662,8 @@ async function processUpdateInner(update, baseEnv, execCtx, whOrigin) {
       if (!ALLOWED_ACTIONS.includes(action)||!actionTargetAllowed(execProvider?.type,action,id)) {
         return editTelegramMessage(chatId, messageId, (en ? "❌ Invalid request." : "❌ درخواست نامعتبر است."), env, [[{ text: (en ? "🔙 Back" : "🔙 بازگشت"), callback_data: "main_menu" }]]);
       }
+      if(execProvider.type==='linode' && ['password_reset','rebuild'].includes(action))
+        return linodePanelAction(chatId,messageId,execProvider,id,action,env,whOrigin);
       if (action === 'destroy') {
         // حذف فقط با تایید تایپی نام (جریان ask) — اجرای مستقیم همیشه رد می‌شود
         return editTelegramMessage(chatId, messageId, (en ? "❌ Direct deletion is blocked. Confirm with the exact server name." : "❌ حذف مستقیم مجاز نیست. برای حذف، دکمه «🗑 حذف» و تایید نام را استفاده کنید."), env, [[{ text: (en ? "🔙 Back" : "🔙 بازگشت"), callback_data: await cbInfo(userId, provider.id, id, env) }]]);
@@ -5708,6 +5747,7 @@ async function processUpdateInner(update, baseEnv, execCtx, whOrigin) {
       if (boundPid && !isValidCbProviderId(boundPid)) return;
       if (!(await needProvider(boundPid))) return;
       const rbP = cbP();
+      if(rbP.type==='linode')return linodePanelAction(chatId,messageId,rbP,id,'rebuild',env,whOrigin);
       if (rbP.type === 'aws') return editTelegramMessage(chatId, messageId, (en ? "ℹ️ In-place reinstall is unavailable on EC2." : "ℹ️ «نصب مجدد» درجا در EC2 وجود ندارد.\n\nراه امن: از نمونه AMI بگیرید و نمونه‌ی جدید بسازید. حذف نمونه‌ی فعلی فقط با تایید نام انجام می‌شود و جایگزینی نمی‌سازد."), env, [[{ text: (en ? "🔙 Back" : "🔙 بازگشت"), callback_data: await cbInfo(userId, rbP.id, id, env) }]]);
       await showRebuildMenu(chatId, messageId, rbP, id, env, userId);
     }
@@ -5758,6 +5798,7 @@ async function processUpdateInner(update, baseEnv, execCtx, whOrigin) {
         const rem = text.substring(13); const idx = rem.indexOf('_');
         if (idx === -1) return;
         id = rem.substring(0, idx); imgParam = rem.substring(idx + 1);
+      if(provider.type==='linode')return linodePanelAction(chatId,messageId,provider,id,'rebuild',env,whOrigin);
         if (/^[0-9]+$/.test(String(imgParam))) {
           return editTelegramMessage(chatId, messageId, (en ? "⚠️ The image catalog changed. Select the operating system again." : "⚠️ این منو منقضی شده است (کاتالوگ به‌روز شد). لطفاً سیستم‌عامل را دوباره انتخاب کنید."), env, [[{ text: (en ? "🔙 Back" : "🔙 بازگشت"), callback_data: await cbInfo(userId, provider.id, id, env) }]]);
         }
@@ -5771,6 +5812,7 @@ async function processUpdateInner(update, baseEnv, execCtx, whOrigin) {
       if (!isValidCbProviderId(boundPid)) return editTelegramMessage(chatId, messageId, (en ? "❌ Invalid request." : "❌ درخواست نامعتبر است."), env, [[{ text: (en ? "🔙 Menu" : "🔙 منو"), callback_data: "main_menu" }]]);
       if (!(await needProvider(boundPid))) return;
       const prP = cbP();
+      if(prP.type==='linode')return linodePanelAction(chatId,messageId,prP,id,'rebuild',env,whOrigin);
       if (/^[0-9]+$/.test(String(imgParam))) {
         return editTelegramMessage(chatId, messageId, (en ? "⚠️ The image catalog changed. Select the operating system again." : "⚠️ این منو منقضی شده است (کاتالوگ به‌روز شد). لطفاً سیستم‌عامل را دوباره انتخاب کنید."), env, [[{ text: (en ? "🔙 Back" : "🔙 بازگشت"), callback_data: await cbInfo(userId, prP.id, id, env) }]]);
       }
@@ -6133,12 +6175,25 @@ async function processUpdateInner(update, baseEnv, execCtx, whOrigin) {
         // AWS: بدون IPv6/رمز — ابتدا تعداد، سپس resolve شبکه در تایید
         const baseAws = { ...st, v: '0' };
         // Fresh selection has no batch count yet.
-        if (!(await saveWiz(userId, { ...wiz, stage: 'count', st: baseAws, pwd: undefined }, env))) return editTelegramMessage(chatId, messageId, (en ? "❌ Could not save. Return to the OS selection." : "❌ ذخیره‌سازی KV ناموفق بود؛ از مرحله‌ی سیستم‌عامل دوباره شروع کنید."), env, [[{ text: (en ? "🔙 Main menu" : "🔙 منوی اصلی"), callback_data: "main_menu" }]]);
-        return editTelegramMessage(chatId, messageId, buildCountText('aws', wiz.cat, baseAws, false,en), env, countButtons(baseAws, false,en));
+        if (!(await saveWiz(userId, { ...wiz, stage: 'count', st: baseAws }, env))) return editTelegramMessage(chatId, messageId, (en ? "❌ Could not save. Return to the OS selection." : "❌ ذخیره‌سازی KV ناموفق بود؛ از مرحله‌ی سیستم‌عامل دوباره شروع کنید."), env, [[{ text: (en ? "🔙 Main menu" : "🔙 منوی اصلی"), callback_data: "main_menu" }]]);
+        return editTelegramMessage(chatId, messageId, buildCountText('aws', wiz.cat, baseAws, en), env, countButtons(baseAws, en));
       }
       if (provider.type === 'do') await editTelegramMessage(chatId, messageId, en?"Enable IPv6?":"🌐 IPv6 فعال شود؟", env, ipv6Buttons(st.name, st.r, st.s, st.i,en));
-      else await editTelegramMessage(chatId, messageId, en?"Set a root password?":"🔑 رمز عبور Root؟", env, passwordChoiceButtons(st.name, st.r, st.s, st.i, '1',en));
+      else return chooseLinodeKey(userId,chatId,messageId,wiz,st,env,whOrigin);
     }
+    else if (tag === 'wssh') {
+      if (!(await needProvider())) return;
+      const wiz=await getWiz(userId,provider,env);
+      if(provider.type!=='linode'||wiz?.stage!=='ssh'||!stOk(wiz.cat,wiz.st,provider.type))
+        return creationInvalid(chatId,messageId,userId,env);
+      const key=(await botSshKeys(userId,env)).find(row=>row.id===parts[1]);
+      if(!key||await sshFingerprint(key.publicKey)!==key.fingerprint)
+        return creationInvalid(chatId,messageId,userId,env);
+      const ssh={id:key.id,fingerprint:key.fingerprint};
+      if(!await saveWiz(userId,{...wiz,stage:'count',ssh},env))return creationExpired(chatId,messageId,userId,env);
+      return editTelegramMessage(chatId,messageId,buildCountText(provider.type,wiz.cat,wiz.st,en),env,countButtons(wiz.st,en));
+    }
+
     else if (tag === "wcpick") {
       // انتخاب تعداد (Feature 1) -> تایید نهایی (با resolve شبکه برای AWS)
       if (!(await needProvider())) return;
@@ -6147,20 +6202,15 @@ async function processUpdateInner(update, baseEnv, execCtx, whOrigin) {
       const baseSt = { name: parts[1], r: parts[2], s: parts[3], i: parts[4], v: parts[5] };
       const hRaw = parts[6];
       const nRaw = parts[7];
-      if ((hRaw !== '0' && hRaw !== '1') || !stOk(wiz.cat, baseSt, provider.type)) return creationInvalid(chatId, messageId, userId, env);
+      if (hRaw !== '0' || wiz.stage!=='count' || !wiz.st || ['name','r','s','i','v'].some(k=>String(wiz.st[k])!==String(baseSt[k])) || !stOk(wiz.cat, baseSt, provider.type)) return creationInvalid(chatId, messageId, userId, env);
       const n = normalizeCount(nRaw);
       if (n == null) {
         // تعداد نامعتبر: state پاک نمی‌شود تا کاربر دوباره تلاش کند
-        return editTelegramMessage(chatId, messageId, (en?'❌ Invalid count.\n\n':`${en ? "❌ Invalid count. Choose 1 to " : "❌ تعداد نامعتبر است. عدد ۱ تا "}${MAX_CREATE_COUNT}${en ? " .\n\n" : " انتخاب کنید:\n\n"}`) + buildCountText(provider.type, wiz.cat, baseSt, hRaw === '1',en), env, countButtons(baseSt, hRaw === '1',en));
+        return editTelegramMessage(chatId, messageId, (en?'❌ Invalid count.\n\n':`${en ? "❌ Invalid count. Choose 1 to " : "❌ تعداد نامعتبر است. عدد ۱ تا "}${MAX_CREATE_COUNT}${en ? " .\n\n" : " انتخاب کنید:\n\n"}`) + buildCountText(provider.type, wiz.cat, baseSt, en), env, countButtons(baseSt, en));
       }
       if (provider.type === 'do' && wiz.snap && String(wiz.snap.ridx) !== String(baseSt.r)) return creationInvalid(chatId, messageId, userId, env);
-      // هاردنینگ: hasPassword ادعاشده با state تطبیق داده می‌شود (جعل callback برای دیدن رمز دیگران بی‌اثر است)
-      const hasPwdClaimed = hRaw === '1';
-      if (hasPwdClaimed && !wiz.pwd && provider.type !== 'aws') {
-        // رمز ادعا شده ولی در KV نیست (منقضی/جعلی) — به مرحله رمز برگردان
-        return creationInvalid(chatId, messageId, userId, env);
-      }
-      await routeCountToConfirm(userId, chatId, messageId, provider, wiz, baseSt, n, hasPwdClaimed, env, true);
+      await routeCountToConfirm(userId,chatId,messageId,provider,wiz,baseSt,n,env,true);
+
     }
     else if (tag === "wkc") {
       // لیست Key Pair های همین ریجن (از کاتالوگ موقت ویزارد؛ ایندکسی و امن)
@@ -6202,8 +6252,8 @@ async function processUpdateInner(update, baseEnv, execCtx, whOrigin) {
       cur.keyName = keys[kidx];
       await saveWizNet(userId, cur, env);
       const stFull = { ...stForCheck, c: String(normalizeCount(cntRaw) || 1) };
-      if (!(await saveWiz(userId, { ...wiz, stage: 'confirm', st: stFull, pwd: undefined }, env))) return editTelegramMessage(chatId, messageId, (en ? "❌ Selection could not be saved." : "❌ ذخیره‌سازی KV ناموفق بود؛ انتخاب ثبت نشد."), env, [[{ text: (en ? "🔙 Main menu" : "🔙 منوی اصلی"), callback_data: "main_menu" }]]);
-      const kbConfirm2 = confirmButtons(stFull, false, botEnglish(env));
+      if (!(await saveWiz(userId, { ...wiz, stage: 'confirm', st: stFull }, env))) return editTelegramMessage(chatId, messageId, (en ? "❌ Selection could not be saved." : "❌ ذخیره‌سازی KV ناموفق بود؛ انتخاب ثبت نشد."), env, [[{ text: (en ? "🔙 Main menu" : "🔙 منوی اصلی"), callback_data: "main_menu" }]]);
+      const kbConfirm2 = confirmButtons(stFull, null, botEnglish(env));
       if (keys.length > 1) kbConfirm2.unshift([{ text: `🔑 Key: ${cur.keyName} (${botEnglish(env)?'Change':'تغییر'})`, callback_data: wizCb('wkc', stFull.name, stFull.r, stFull.s, stFull.i, stFull.c) }]);
       return editTelegramMessage(chatId, messageId, buildAwsConfirmText(wiz.cat, stFull, cur, null, botEnglish(env)), env, kbConfirm2);
     }
@@ -6213,41 +6263,36 @@ async function processUpdateInner(update, baseEnv, execCtx, whOrigin) {
       if (!wiz) return creationExpired(chatId, messageId, userId, env);
       const st = { name: parts[1], r: parts[2], s: parts[3], i: parts[4], v: parts[5] };
       if (!stOk(wiz.cat, st, provider.type)) return creationInvalid(chatId, messageId, userId, env);
-      await editTelegramMessage(chatId, messageId, en?"Set a root password?":"🔑 رمز عبور Root؟", env, passwordChoiceButtons(st.name, st.r, st.s, st.i, st.v,en));
+      if(provider.type!=='do'||!await saveWiz(userId,{...wiz,stage:'count',st,confirmId:undefined},env))
+        return creationInvalid(chatId,messageId,userId,env);
+      return editTelegramMessage(chatId,messageId,buildCountText(provider.type,wiz.cat,st,en),env,countButtons(st,en));
     }
-    else if (tag === "wp") {
+    else if (tag === 'wp') {
+      // Old password prompts must never fall back to an unattended create.
+      return creationExpired(chatId,messageId,userId,env);
+    }
+    else if (tag === 'we' || tag === 'wgo') {
+
       if (!(await needProvider())) return;
       const wiz = await getWiz(userId, provider, env);
       if (!wiz) return creationExpired(chatId, messageId, userId, env);
-      const st = { name: parts[2], r: parts[3], s: parts[4], i: parts[5], v: parts[6] };
-      if (!stOk(wiz.cat, st, provider.type)) return creationInvalid(chatId, messageId, userId, env);
-      if (parts[1] === 'ask') {
-        const ok = await saveWiz(userId, { ...wiz, stage: 'pwd', st, pwd: undefined }, env);
-        if (!ok) return editTelegramMessage(chatId, messageId, (en ? "❌ Could not save the prompt. Do not send a password. Try again later." : "❌ ذخیره‌سازی KV ناموفق بود؛ برای امنیت، رمز دریافت نمی‌شود. دوباره تلاش کنید."), env, [[{ text: (en ? "🔙 Menu" : "🔙 منو"), callback_data: "main_menu" }]]);
-        await editTelegramMessage(chatId, messageId, `${en ? "🔒 Send a password (" : "🔒 رمز عبور را ارسال کنید ("}${PASS_MIN}${en ? " to " : " تا "}${PASS_MAX}${en ? " characters, at least one letter and one digit).\n\n🔒 The bot will try to delete the message after reading it. Delete it yourself if still visible." : " کاراکتر، حداقل یک حرف و یک عدد):\n\n🔒 ربات برای حذف پیام تلاش می‌کند. اگر پیام ماند، خودتان آن را پاک کنید."}`, env, [[{ text: (en ? "❌ Cancel" : "❌ لغو"), callback_data: "wx" }]]);
-      } else if (parts[1] === 'skip') {
-        const baseSt = { ...st };
-        // Fresh selection has no batch count yet.
-        if (!(await saveWiz(userId, { ...wiz, stage: 'count', st: baseSt, pwd: undefined }, env))) return editTelegramMessage(chatId, messageId, (en ? "❌ Could not save. Try again later." : "❌ ذخیره‌سازی KV ناموفق بود؛ دوباره تلاش کنید."), env, [[{ text: (en ? "🔙 Main menu" : "🔙 منوی اصلی"), callback_data: "main_menu" }]]);
-        await editTelegramMessage(chatId, messageId, buildCountText(provider.type, wiz.cat, baseSt, false,en), env, countButtons(baseSt, false,en));
-      }
-    }
-    else if (tag === "we") {
-      if (!(await needProvider())) return;
-      const wiz = await getWiz(userId, provider, env);
-      if (!wiz) return creationExpired(chatId, messageId, userId, env);
-      if(wiz.selection && (wiz.stage!=='confirm'||!wiz.st))return creationInvalid(chatId,messageId,userId,env);
+      if(wiz.stage!=='confirm'||!wiz.st)return creationInvalid(chatId,messageId,userId,env);
+      if(provider.type!=='aws'){
+        if(tag!=='wgo'||!wiz.confirmId||parts[1]!==wiz.confirmId||parts.length!==2||
+           (provider.type==='linode'&&!wiz.ssh))return creationInvalid(chatId,messageId,userId,env);
+        const {name,r,s,i,v,c}=wiz.st;
+        parts=['we',name,r,s,i,v,'0',c];
+      }else if(tag!=='we'||parts[6]!=='0')return creationInvalid(chatId,messageId,userId,env);
       const stBase = { name: parts[1], r: parts[2], s: parts[3], i: parts[4], v: parts[5] };
-      const hasPasswordRaw = parts[6];
+
       // سازگار با پیام‌های قدیمی (بدون count) و جدید (با count در انتها)
       const cntRaw = parts.length >= 8 ? parts[7] : '1';
       const cnt = normalizeCount(cntRaw);
       if (cnt == null) return creationInvalid(chatId, messageId, userId, env);
       const st = { ...stBase, c: String(cnt) };
       if (provider.type === 'do' && wiz.snap && String(wiz.snap.ridx) !== String(st.r)) return creationInvalid(chatId, messageId, userId, env);
-      if ((hasPasswordRaw !== '0' && hasPasswordRaw !== '1') || !stOk(wiz.cat, st, provider.type)) return creationInvalid(chatId, messageId, userId, env);
-      // هاردنینگ: اگر رمز ادعا شده ولی در KV نیست، جعلی/منقضی است
-      if (hasPasswordRaw === '1' && !wiz.pwd && provider.type !== 'aws') return creationInvalid(chatId, messageId, userId, env);
+      if (!stOk(wiz.cat, st, provider.type)) return creationInvalid(chatId, messageId, userId, env);
+
       // هاردنینگ: st ذخیره‌شده در KV باید با callback بخواند (جلوگیری از جعل تعداد/پلن)
       if (wiz.st && (String(wiz.st.name) !== String(st.name) || String(wiz.st.r) !== String(st.r) || String(wiz.st.s) !== String(st.s) || String(wiz.st.i) !== String(st.i) || String(wiz.st.v) !== String(st.v))) {
         return creationInvalid(chatId, messageId, userId, env);
@@ -6269,9 +6314,15 @@ async function processUpdateInner(update, baseEnv, execCtx, whOrigin) {
           return creationInvalid(chatId, messageId, userId, env);
         }
       }
-      // (dedupe claimed globally at callback entry; Phase 3 §12)
+      // Separate clicks have different Telegram callback IDs. Consume the
+      // confirmation once, even if KV still returns a stale wizard.
+      if(tag==='wgo'){
+        env.__accountScope=await providerScope(provider,env);
+        const claim=await controlCall(env,userId,provider.id,{op:'claim',key:'wizard:'+wiz.confirmId});
+        if(!claim.ok)return creationExpired(chatId,messageId,userId,env);
+      }
       const execCtx = env.__execCtx || null;
-      const ok = await runWithLock(userId, `${provider.id}:create`, env, () => executeCreate(userId, chatId, messageId, provider, st, hasPasswordRaw === '1', wiz, env, execCtx));
+      const ok = await runWithLock(userId, `${provider.id}:create`, env, () => executeCreate(userId, chatId, messageId, provider, st, wiz, env, execCtx));
       if (!ok) {
         // Busy and uncertain need different answers: only 'busy' means another
         // creation is live; 'uncertain' means a previous result needs review.
@@ -6300,8 +6351,7 @@ async function processUpdateInner(update, baseEnv, execCtx, whOrigin) {
 }
 
 const { buildAwsConfirmText, awsRegionButtons } = createTelegramAwsMenu({ AWS_REGIONS, chunk2, awsFamilyFromType, AWS_FAMILIES, escapeHtml, stCount, awsPriceCaption, awsPriceText, expandBatchNames });
-const { confirmButtons, buildConfirmText, creationInvalid, ipv6Buttons, passwordChoiceButtons, regionButtons, resolveSize, resolveImage, creationExpired, buildFamilyText, familyButtons, sizeButtons, sizeEmptyKb, buildSizeText, imageButtons } = createTelegramCreateMenu({ clearStateIfAny, editTelegramMessage, wizCb, chunk2, familyInfo, rows1, escapeHtml, familyLabel, sizeFitsRegion, sizeFamily, SIZE_PAGE_SIZE, stCount, stOk, buildAwsConfirmText, expandBatchNames });
-
+const { confirmButtons, buildConfirmText, creationInvalid, ipv6Buttons, regionButtons, resolveSize, resolveImage, creationExpired, buildFamilyText, familyButtons, sizeButtons, sizeEmptyKb, buildSizeText, imageButtons } = createTelegramCreateMenu({ clearStateIfAny, editTelegramMessage, wizCb, chunk2, familyInfo, rows1, escapeHtml, familyLabel, sizeFitsRegion, sizeFamily, SIZE_PAGE_SIZE, stCount, stOk, buildAwsConfirmText, expandBatchNames });
 
 const { showSettings, showDatacentersMenu, showAddDcMenu, showAwsToolsMenu, formatDatacentersMenuText, formatSettingsText } = createTelegramSettingsMenu({ safeKvGet, editTelegramMessage, escapeHtml, getProviders, awsHealthOf, loadAwsHealth, botPanelLink, truncate });
 
@@ -6316,6 +6366,8 @@ async function executeAction(userId, chatId, messageId, provider, action, id, pa
   if (!ALLOWED_ACTIONS.includes(action)||!actionTargetAllowed(provider.type,action,id)) return editTelegramMessage(chatId, messageId, (en ? "❌ Invalid request." : "❌ درخواست نامعتبر است."), env, [[{ text: (en ? "🔙 Back" : "🔙 بازگشت"), callback_data: "main_menu" }]]);
   if (provider.type === 'aws') return executeAwsAction(userId, chatId, messageId, provider, action, id, param, env);
   const isDO = provider.type === 'do';
+  if(!isDO && ['password_reset','rebuild'].includes(action))
+    return linodePanelAction(chatId,messageId,provider,id,action,env);
   const actionAdapter = actionAdapterFor(provider.type);
   if (!actionAdapter) return editTelegramMessage(chatId, messageId, (en ? "❌ Unknown operation." : "❌ عملیات نامشخص."), env, [[{ text: (en ? "🔙 Back" : "🔙 بازگشت"), callback_data: "main_menu" }]]);
   const noteBg = (en ? "\n\nℹ️ Refresh in a moment to check the latest state." : "\n\nℹ️ چند لحظه بعد «🔄 به‌روزرسانی» بزنید تا وضعیت جدید را ببینید.");
@@ -6359,14 +6411,7 @@ async function executeAction(userId, chatId, messageId, provider, action, id, pa
       if (poll.error && !poll.timeout) return edit(`${en ? "❌ Reinstall failed.\n" : "❌ نصب مجدد با خطا مواجه شد:\n"}${poll.message}`, refreshKb);
       return edit(`${poll.timeout ? (en ? "⏳ Reinstall in progress." : '⏳ نصب مجدد در حال انجام است.') : (en ? "✅ Reinstall complete." : '✅ نصب مجدد انجام شد.')}${en ? "\n📧 The new root password will be emailed to the account owner." : "\n📧 رمز root جدید به ایمیل حساب DigitalOcean ارسال می‌شود (مگر SSH key داشته باشید)."}${noteBg}`, refreshKb);
     }
-    const root_pass = generateSecurePassword(16);
-    await edit((en ? "⏳ Reinstalling. This may take a few minutes…" : "⏳ در حال نصب مجدد (ممکن است چند دقیقه طول بکشد)..."), []);
-    const rbLinode = actionAdapter.rebuild(id, param, root_pass);
-    const res = await apiRequest(provider, rbLinode.path, rbLinode.method, rbLinode.body, env);
-    if (res.error) return edit(`${en ? "❌ Error " : "❌ خطا: "}${res.message}`, backKb);
-    await addAudit(userId, env, { a: 'rebuild', id, p: provider.type, to: param });
-    const poll = await pollLinodeStatus(provider, id, env, d => d.status === 'running', 18000);
-    return edit(`${poll.success ? (en ? "✅ Reinstall complete." : '✅ نصب مجدد انجام شد.') : (en ? "⏳ Reinstall in progress." : '⏳ نصب مجدد در حال انجام است.')}${en ? "\n🔑 New root password · " : "\n🔑 رمز root جدید: "}${spoiler(root_pass)}${en ? "\n⚠️ Save it now. It will not be displayed again." : "\n⚠️ رمز را ذخیره کنید؛ دوباره نمایش داده نمی‌شود."}${noteBg}`, refreshKb);
+
   }
 
   // ----- password reset -----
@@ -6382,18 +6427,7 @@ async function executeAction(userId, chatId, messageId, provider, action, id, pa
       if (res.action?.id) await pollDoAction(provider, id, res.action.id, env, 15000);
       return edit(`${en ? "✅ Reset requested. Check the provider account email." : "✅ درخواست ریست رمز ثبت شد.\n📧 رمز جدید به ایمیل حساب DigitalOcean ارسال می‌شود و باید در اولین ورود عوض شود."}${noteBg}`, refreshKb);
     }
-    // Linode: فقط روی سرور خاموش
-    const det = await getBasicDetails(provider, id, env);
-    if (det.error) return edit(`${en ? "❌ Error\n" : "❌ خطا:\n"}${det.message}`, backKb);
-    if (det.status !== 'off') {
-      return edit((en ? "ℹ️ Power off the Linode before resetting its password." : "ℹ️ ریست رمز در Linode فقط برای سرور <b>خاموش</b> ممکن است. اول سرور را خاموش کنید و بعد دوباره تلاش کنید."), [[{ text: "⛔️ خاموش کردن", callback_data: await cbAsk(userId, provider.id, 'shutdown', id, env) }], backKb[0]]);
-    }
-    const root_pass = generateSecurePassword(16);
-    const prqLinode = actionAdapter.passwordReset(id, root_pass);
-    const res2 = await apiRequest(provider, prqLinode.path, prqLinode.method, prqLinode.body, env);
-    if (res2.error) return edit(`${en ? "❌ Error " : "❌ خطا: "}${res2.message}`, backKb);
-    await addAudit(userId, env, { a: 'password_reset', id, p: provider.type });
-    return edit(`${en ? "✅ Root password changed.\n🔑 New password · " : "✅ رمز Root تغییر کرد.\n🔑 رمز جدید: "}${spoiler(root_pass)}${en ? "\n⚠️ Save it now. It will not be displayed again." : "\n⚠️ رمز را ذخیره کنید؛ دوباره نمایش داده نمی‌شود."}`, [[{ text: "⚡️ روشن کردن", callback_data: await cbAsk(userId, provider.id, 'poweron', id, env) }], refreshKb[0]]);
+
   }
 
   // ----- power actions -----
@@ -6432,7 +6466,7 @@ async function executeAction(userId, chatId, messageId, provider, action, id, pa
 }
 
 // ---------- ساخت سرور ----------
-async function executeCreate(userId, chatId, messageId, provider, st, hasPassword, wiz, env, execCtx) {
+async function executeCreate(userId, chatId, messageId, provider, st, wiz, env, execCtx) {
   const en = botEnglish(env);
   const cat = wiz.cat;
   const fail = async (m, kb = [[{ text: (en ? "🔙 Main menu" : "🔙 منوی اصلی"), callback_data: "main_menu" }]]) => {
@@ -6445,11 +6479,12 @@ async function executeCreate(userId, chatId, messageId, provider, st, hasPasswor
   const isDO = provider.type === 'do';
   const count = stCount(st);
 
-  let password = null, usedAutoPass = false;
-  if (hasPassword) {
-    if (wiz.stage !== 'confirm' || !wiz.pwd) return fail((en ? "❌ The saved password expired. Start again." : "❌ رمز ذخیره‌شده پیدا نشد (جریان منقضی شده). دوباره شروع کنید."));
-    try { password = await decryptToken(wiz.pwd, env); } catch (e) { await noteError(userId, 'wizard:password', e, env); }
-    if (!isValidPassword(password)) return fail((en ? "❌ The saved password is invalid. Start again." : "❌ رمز ذخیره‌شده نامعتبر است. دوباره شروع کنید."));
+  let sshKey=null;
+  if(provider.type==='linode'){
+    const saved=(await botSshKeys(userId,env)).find(row=>row.id===wiz.ssh?.id);
+    if(!saved || saved.fingerprint!==wiz.ssh.fingerprint || await sshFingerprint(saved.publicKey)!==saved.fingerprint)
+      return fail(en?'SSH key unavailable or changed. No server was created.':'کلید SSH حذف شده یا تغییر کرده است. سروری ساخته نشد.');
+    sshKey=saved.publicKey;
   }
 
   await editTelegramMessage(chatId, messageId, en ? `⏳ Creating servers · ${count}` : count > 1 ? `⏳ در حال ساخت ${count} سرور...` : "⏳ در حال ساخت سرور...", env, []);
@@ -6467,24 +6502,19 @@ async function executeCreate(userId, chatId, messageId, provider, st, hasPasswor
     ]);
   }
 
-  if (!isDO && !password) { password = generateSecurePassword(16); usedAutoPass = true; }
-
   const size = cat.sizes[st.s];
   const price = creationPrice(size,cat.regions[st.r]?.s);
-  const hwLine = `\n🧩 ${en?"Hardware":"سخت‌افزار"}: ${escapeHtml(familyLabel(provider.type, sizeFamily(provider.type, size)))} — ${escapeHtml(size.n)}`;
-  let passPart;
-  if (!isDO && usedAutoPass) passPart = en ? `🔑 Root password · ${spoiler(password)}\n⚠️ Save it now. It will not be shown again.` : `🔑 رمز root: ${spoiler(password)}\n⚠️ رمز خودکار را ذخیره کنید؛ دوباره نمایش داده نمی‌شود.`;
-  else if (password && isDO) passPart = (en ? "🔑 Root password · the one you provided" : '🔑 رمز root: ✅ همان رمزی که فرستادید');
-  else if (password && !isDO) passPart = en ? `🔑 Root password · ${spoiler(password)}\n⚠️ Save it now. It will not be shown again.` : `🔑 رمز root: ${spoiler(password)}\n⚠️ رمز را ذخیره کنید؛ دوباره نمایش داده نمی‌شود.`;
-  else if (isDO) passPart = (en ? "📧 DigitalOcean will email the root password." : '📧 رمز root از طریق ایمیل DigitalOcean ارسال می‌شود.');
-  else passPart = (en ? "🔑 No password" : '🔑 رمز: ندارد');
+  const hardware = `\n🧩 ${en?"Hardware":"سخت‌افزار"}: ${escapeHtml(familyLabel(provider.type, sizeFamily(provider.type, size)))} — ${escapeHtml(size.n)}`;
+  const loginHint=isDO ? (en?'DigitalOcean manages initial access.':'دسترسی اولیه از طریق DigitalOcean است.')
+    : (en?'Sign in with the selected SSH key.':'با کلید SSH انتخاب‌شده وارد شوید.');
 
+  const hwLine=hardware+'\n'+loginHint;
   const adapter = createAdapterFor(provider.type);
   if (!adapter) return fail((en ? "❌ This provider does not support creation." : '❌ ساخت برای این دیتاسنتر پشتیبانی نمی‌شود.'));
   const region = cat.regions[st.r].s;
   const result = await adapter.provision({
     provider, names, region, size:size.s, image:cat.images[st.i].s, record:{region,size:size.s},
-    secret:password, sshKey:null, ipv6:st.v==='1', monitoring:true, backups:false, deferredIp:true,
+    secret:null, sshKey, ipv6:st.v==='1', monitoring:true, backups:false, deferredIp:true,
     request:(path,method,body)=>apiRequest(provider,path,method,body,env),
     audit:entry=>addAudit(userId,env,entry),
     regionConflict:()=>linodeRegionConflict(provider,size.s,region,cat,env),
@@ -6515,16 +6545,16 @@ async function executeCreate(userId, chatId, messageId, provider, st, hasPasswor
   if (count <= 1) {
     const {id:serverId,ip} = createdList[0];
     const priceLine = price != null ? `\n💰 ${en?"Monthly cost":"هزینه ماهانه"}: ~$${price}` : '';
-    const text = renderSingleIpText({ en:botEnglish(env), baseName: names[0], serverId, ip, hwLine, passPart, priceLine, timedOut: false });
+    const text = renderSingleIpText({ en:botEnglish(env), baseName: names[0], serverId, ip, hwLine, priceLine, timedOut: false });
     const kb = await singleIpKeyboard(userId, serverId, !!ip, provider.id, env);
     await editTelegramMessage(chatId, messageId, text, env, kb);
     if (!ip && serverId) {
       const bgEnv = withDeadline(env, Math.min(MON_BUDGET_MS, ipPollMaxMs(env) + 15000));
       // توکن/اعتبار از provider کپی می‌شود تا در پس‌زمینه معتبر بماند
       const bgProvider = { ...provider };
-      const ctx = { baseName: names[0], serverId, hwLine, passPart, priceLine, initialIp: ip, providerId: provider.id, userId };
+      const ctx = { baseName: names[0], serverId, hwLine, priceLine, initialIp: ip, providerId: provider.id, userId };
       await registerCreationWatches(userId,provider,chatId,messageId,[{id:serverId,name:names[0],ip}],{
-        kind:'single',baseName:names[0],hwLine,passPart,priceLine
+        kind:'single',baseName:names[0],hwLine,priceLine
       },env);
       scheduleBackgroundPoll(execCtx || env.__execCtx, () => backgroundIpPollSingle(bgEnv, bgProvider, chatId, messageId, ctx, userId));
     }
@@ -6536,13 +6566,13 @@ async function executeCreate(userId, chatId, messageId, provider, st, hasPasswor
   const priceLine = totalPrice != null ? `\n💰 ${en?"Estimated total":"هزینه تقریبی مجموع"}: ~$${totalPrice.toFixed(2)}/mo (${createdList.length} ${en?"servers":"عدد"})` : '';
   const batchItems = createdList.map(c => ({ id: c.id, name: c.name, ip: c.ip || null }));
   const allResolved = batchItems.every(x => x.ip);
-  let text = renderBatchIpText({ en:botEnglish(env), baseName: st.name, items: batchItems, hwLine, passPart, priceLine, timedOut: false, allResolved });
+  let text = renderBatchIpText({ en:botEnglish(env), baseName: st.name, items: batchItems, hwLine, priceLine, timedOut: false, allResolved });
   if (failedList.length) text += `\n\n⚠️ ${en?"Incomplete items":"موارد تکمیل‌نشده"} (${failedList.length}):\n${failedList.map(f => `• <code>${escapeHtml(f.name)}</code> — ${f.unknown?(en ? "Outcome unknown. Check the account before retrying." : 'نتیجه نامعلوم است. پیش از تکرار حساب را بررسی کنید.'):f.notDispatched?(en ? "Not submitted" : 'ارسال نشد'):(en ? "Failed" : 'ناموفق')}`).join('\n')}`;
   await editTelegramMessage(chatId, messageId, text, env, await batchIpKeyboard(userId, batchItems, provider.id, env));
   if (!allResolved) {
     const bgEnv = withDeadline(env, Math.min(MON_BUDGET_MS, ipPollMaxMs(env) + 15000));
     const bgProvider = { ...provider };
-    const ctx = { baseName: st.name, items: batchItems, hwLine, passPart, priceLine, providerId: provider.id };
+    const ctx = { baseName: st.name, items: batchItems, hwLine, priceLine, providerId: provider.id };
     await registerCreationWatches(userId,provider,chatId,messageId,batchItems,{...ctx,kind:'batch'},env);
     scheduleBackgroundPoll(execCtx || env.__execCtx, () => backgroundIpPollBatch(bgEnv, bgProvider, chatId, messageId, ctx, userId));
   }
@@ -6586,7 +6616,7 @@ async function runIpWatches(env) {
   for (const userId of getAdminIds(env)) {
     if (!hasTime(env, 8000)) break;
     try { await runIpWatchesForUser(userId, env); }
-    catch (e) { console.error(`IpWatch error for ${userId}:`, (e?.message || '').substring(0, 200)); }
+    catch (e) { console.error(`IpWatch error for ${userId}:`, sanitizeErrorText(e,200)); }
   }
 }
 async function runIpWatchesForUser(userId, env) {
@@ -6680,7 +6710,7 @@ async function settleIpWatch(userId, provider, watch, env) {
       }
       const done = watch.items.every(x => x.ip);
       if (changed || done) {
-        const text = renderBatchIpText({ en:botEnglish(env), baseName: watch.baseName, items: watch.items, hwLine: watch.hwLine, passPart: watch.passPart, priceLine: watch.priceLine, timedOut: false, allResolved: done });
+        const text = renderBatchIpText({ en:botEnglish(env), baseName: watch.baseName, items: watch.items, hwLine: watch.hwLine, priceLine: watch.priceLine, timedOut: false, allResolved: done });
         await throttledEditTelegramMessage(watch.chatId, watch.messageId, text, env, await batchIpKeyboard(userId, watch.items, provider.id, env));
       }
       if (done) { watch.done = true; await saveIpWatch(userId, watch, env); await clearIpWatch(userId, watch.watchId||watch.serverId, env); }
@@ -6689,22 +6719,22 @@ async function settleIpWatch(userId, provider, watch, env) {
     const cur = await fetchServerIpStatus(provider, watch.serverId, env);
     if (cur.error && (cur.status === 401 || cur.status === 403)) return true; // terminal
     if (!cur.error && cur.ip) {
-      const text = renderSingleIpText({ en:botEnglish(env), baseName: watch.baseName, serverId: watch.serverId, ip: cur.ip, hwLine: watch.hwLine, passPart: watch.passPart, priceLine: watch.priceLine, timedOut: false });
+      const text = renderSingleIpText({ en:botEnglish(env), baseName: watch.baseName, serverId: watch.serverId, ip: cur.ip, hwLine: watch.hwLine, priceLine: watch.priceLine, timedOut: false });
       await throttledEditTelegramMessage(watch.chatId, watch.messageId, text, env, await singleIpKeyboard(userId, watch.serverId, true, provider.id, env));
       watch.done = true; await saveIpWatch(userId, watch, env); await clearIpWatch(userId, watch.watchId||watch.serverId, env);
       return true;
     }
     return false;
-  } catch (e) { console.error('settleIpWatch error:', String(e?.message || e).slice(0, 120)); return false; }
+  } catch (e) { console.error('settleIpWatch error:', sanitizeErrorText(e,120)); return false; }
 }
 async function settleIpWatchTimeout(userId, provider, watch, env) {
   if(watch.en)env={...env,__botLanguage:'en'};
   try {
     if (watch.kind === 'batch' && Array.isArray(watch.items)) {
-      const text = renderBatchIpText({ en:botEnglish(env), baseName: watch.baseName, items: watch.items, hwLine: watch.hwLine, passPart: watch.passPart, priceLine: watch.priceLine, timedOut: true, allResolved: false });
+      const text = renderBatchIpText({ en:botEnglish(env), baseName: watch.baseName, items: watch.items, hwLine: watch.hwLine, priceLine: watch.priceLine, timedOut: true, allResolved: false });
       await throttledEditTelegramMessage(watch.chatId, watch.messageId, text, env, await batchIpKeyboard(userId, watch.items, provider.id, env));
     } else {
-      const text = renderSingleIpText({ en:botEnglish(env), baseName: watch.baseName, serverId: watch.serverId, ip: null, hwLine: watch.hwLine, passPart: watch.passPart, priceLine: watch.priceLine, timedOut: true });
+      const text = renderSingleIpText({ en:botEnglish(env), baseName: watch.baseName, serverId: watch.serverId, ip: null, hwLine: watch.hwLine, priceLine: watch.priceLine, timedOut: true });
       await throttledEditTelegramMessage(watch.chatId, watch.messageId, text, env, await singleIpKeyboard(userId, watch.serverId, false, provider.id, env));
     }
   } finally {
@@ -6836,7 +6866,7 @@ async function runSchedSnapshots(env) {
   for (const userId of getAdminIds(env)) {
     if (!hasTime(env, 20000)) break;
     try { await runSchedForUser(userId, env); }
-    catch (e) { console.error(`SchedSnap error for ${userId}:`, (e?.message || '').substring(0, 200)); }
+    catch (e) { console.error(`SchedSnap error for ${userId}:`, sanitizeErrorText(e,200)); }
   }
 }
 async function runSchedForUser(userId, env) {

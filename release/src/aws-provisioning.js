@@ -209,7 +209,7 @@ async function executeAwsCreate(userId, chatId, messageId, provider, st, wiz, en
   if (!allResolved) {
     const bgEnv = withDeadline(env, Math.min(MON_BUDGET_MS, ipPollMaxMs(env) + 15000));
     const bgProvider = { ...provider };
-    const ctx = { baseName: st.name, items: batchItems, hwLine: `\n🧩 تایپ: <code>${escapeHtml(sizeRec.s)}</code> — ${escapeHtml(sizeRec.n)}${keyLine}${netInfo}`, passPart: '', priceLine: priceLineBatch, providerId: provider.id, userId };
+    const ctx = { baseName: st.name, items: batchItems, hwLine: `\n🧩 تایپ: <code>${escapeHtml(sizeRec.s)}</code> — ${escapeHtml(sizeRec.n)}${keyLine}${netInfo}`, priceLine: priceLineBatch, providerId: provider.id, userId };
     await registerCreationWatches(userId,provider,chatId,messageId,batchItems,{...ctx,kind:'batch'},env);
     scheduleBackgroundPoll(execCtx || env.__execCtx, () => backgroundIpPollBatch(bgEnv, bgProvider, chatId, messageId, ctx, userId));
   }

@@ -403,7 +403,7 @@ async function viewerReadsAndErrors(page, fixture) {
 }
 
 async function adminOperationsAndBootstrap(page, fixture) {
-  await page.goto(`${origin}/?bootstrap=${bootstrapInput}&key=matrix-undisclosed-query#matrix-fragment`);
+  await page.goto(`${origin}/?key=matrix-undisclosed-query#bootstrap=${bootstrapInput}`);
   await serverLink(page, 'matrix-first').waitFor();
   assert.equal(new URL(page.url()).search + new URL(page.url()).hash, '', 'bootstrap and legacy URL credentials must be scrubbed after load');
   assert.deepEqual(fixture.requests.slice(0, 2).map(request => [request.path, request.key]), [

@@ -53,9 +53,9 @@ test('Linode backup enable/cancel use documented POST endpoints',async()=>{
  const e=environment();await seed(e);const calls=mockNetwork(()=>Response.json({}));await h.runWithLock('123',p.id+':42',e,async()=>{assert.equal((await h.executeDirectAction('123',p,'enable_backups','42',null,e)).ok,true);assert.equal((await h.executeDirectAction('123',p,'disable_backups','42',null,e)).ok,true)});assert.deepEqual(calls.map(x=>[x.method,x.url.split('/42/')[1]]),[['POST','backups/enable'],['POST','backups/cancel']]);
 });
 test('chosen root password only transmitted to provider; reset requires offline',async()=>{
- const e=environment();await seed(e);e.__provisionPassword='AuditPassword234';let off=false;const calls=mockNetwork((url,o)=>o.method==='GET'?Response.json({id:42,label:'Audit',status:off?'offline':'running'}):Response.json({}));let out;
- await h.runWithLock('123',p.id+':42',e,async()=>out=await h.executeDirectAction('123',p,'password_reset','42',null,e));assert.equal(out.error,true);assert.equal(calls.filter(c=>c.method==='POST').length,0);
- off=true;await h.runWithLock('123',p.id+':42',e,async()=>out=await h.executeDirectAction('123',p,'password_reset','42',null,e));assert.equal(out.ok,true);assert.equal(JSON.parse(calls.at(-1).body).root_pass,'AuditPassword234');assert.ok(!JSON.stringify(out).includes('AuditPassword234'));
+ const e=environment();await seed(e);const password='AuditPassword234';let off=false;const calls=mockNetwork((url,o)=>o.method==='GET'?Response.json({id:42,label:'Audit',status:off?'offline':'running'}):Response.json({}));let out;
+ await h.runWithLock('123',p.id+':42',e,async()=>out=await h.executeDirectAction('123',p,'password_reset','42',null,e,password));assert.equal(out.error,true);assert.equal(calls.filter(c=>c.method==='POST').length,0);
+ off=true;await h.runWithLock('123',p.id+':42',e,async()=>out=await h.executeDirectAction('123',p,'password_reset','42',null,e,password));assert.equal(out.ok,true);assert.equal(JSON.parse(calls.at(-1).body).root_pass,'AuditPassword234');assert.ok(!JSON.stringify(out).includes('AuditPassword234'));
 });
 test('web batch preserves failed member details and notification status',async()=>{
  const e=environment();await seed(e);await catalog(e);let n=0;mockCreateNetwork((url,o)=>{if(url.includes('telegram'))return Response.json({ok:false},{status:403});if(o.method==='POST'){n++;return n===2?Response.json({error:'denied'},{status:400}):Response.json({id:n,label:'audit-'+n})}return Response.json({id:n,label:'audit-'+n,status:'running'})});let res;
@@ -96,4 +96,44 @@ test('magic link full bootstrap concurrent replay one winner and audience-bound'
  const r=await Promise.all(Array.from({length:12},()=>worker.fetch(request('/api/bootstrap',body,''),e,context)));assert.equal(r.filter(r=>r.status===200).length,1);
  const winner=await r.find(r=>r.status===200).json();assert.equal((await worker.fetch(request('/api/auth',null,winner.session),e,context)).status,200);
  const bad=await h.mintLiveBootstrap('123','https://foreign.invalid',e,{});assert.equal((await worker.fetch(request('/api/bootstrap',{bootstrap:bad.token+'.'+bad.seal},''),e,context)).status,401);
+});
+
+test('panel secrets are confined to the intended Linode POST, including on provider errors',async()=>{
+ for(const action of ['password_reset','rebuild','create','rejected']){
+  const env=environment();
+  await seed(env);
+  await catalog(env);
+  const secret='Fixture9'+crypto.randomUUID().replaceAll('-','');
+  const vm={id:42,type:'g6-nanode-1',label:'audit',status:'offline',ipv4:['192.0.2.42']};
+  const calls=mockCreateNetwork((url,o)=>{
+   if(url.includes('telegram'))return Response.json({ok:true,result:{message_id:1}});
+   if(o.method==='POST'&&action==='rejected')return Response.json({error:secret},{status:400});
+   if(o.method==='POST'&&url.endsWith('/password'))return Response.json({});
+   return Response.json(vm);
+  });
+  const fields=action==='create'?{providerId:p.id,providerType:p.type,name:'audit',region:'us-east',size:vm.type,image:'linode/ubuntu24.04'}:
+   {providerId:p.id,serverId:'42',action:action==='rejected'?'password_reset':action,...(action==='rebuild'?{param:'linode/ubuntu24.04',confirmName:'audit'}:{})};
+  if(action==='password_reset'){
+   const malformed=await worker.fetch(request('/api/action',{...fields,param:secret,password:secret}),env,context);
+   assert.equal(malformed.status,400);
+   assert.equal(calls.length,0);
+  }
+  const logs=[];
+  const original=console.error;
+  let response;
+  try{
+   console.error=(...args)=>logs.push(args);
+   response=await worker.fetch(request(action==='create'?'/api/create-server':'/api/action',{...fields,password:secret}),env,context);
+  }finally{console.error=original;}
+  const text=await response.text();
+  assert.equal(response.ok,action!=='rejected',action);
+  const posts=calls.filter(c=>c.method==='POST'&&new URL(c.url).hostname==='api.linode.com');
+  assert.equal(posts.length,1,action);
+  assert.equal(posts[0].redirect,'manual');
+  assert.ok(JSON.parse(posts[0].body).root_pass===secret);
+  const scope=await h.providerScope(p,env);
+  const persisted=[...env.CONTROL_PLANE.get('v2:'+scope).data,...env.KV.data];
+  assert.ok(!JSON.stringify([persisted,text,logs,calls.filter(c=>c!==posts[0])]).includes(secret),action);
+  assert.ok(!Object.hasOwn(env,'__provisionPassword'));
+ }
 });

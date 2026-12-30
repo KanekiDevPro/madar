@@ -99,17 +99,11 @@ function ipv6Buttons(name, ridx, sidx, iidx,en=false) {
     [{ text: en?"❌ Cancel":"❌ لغو", callback_data: "wx" }]
   ];
 }
-function passwordChoiceButtons(name, ridx, sidx, iidx, v,en=false) {
-  return [
-    [{ text: en?"🔑 Set password":"🔑 تنظیم رمز", callback_data: wizCb('wp|ask', name, ridx, sidx, iidx, v) }, { text: en?"⏭ Skip password":"⏭ بدون رمز", callback_data: wizCb('wp|skip', name, ridx, sidx, iidx, v) }],
-    [{ text: en?"❌ Cancel":"❌ لغو", callback_data: "wx" }]
-  ];
-}
-function confirmButtons(st, hasPassword, en=false) {
+function confirmButtons(st, confirmId, en=false) {
   const c = stCount(st);
-  return [[{ text: en?"✅ Create":"✅ ایجاد کن", callback_data: wizCb('we', st.name, st.r, st.s, st.i, st.v, hasPassword ? 1 : 0, c) }, { text: en?"❌ Cancel":"❌ انصراف", callback_data: "wx" }]];
+  return [[{ text: en?"✅ Create":"✅ ایجاد کن", callback_data: confirmId ? 'wgo|'+confirmId : wizCb('we', st.name, st.r, st.s, st.i, st.v, 0, c) }, { text: en?"❌ Cancel":"❌ انصراف", callback_data: "wx" }]];
 }
-function buildConfirmText(type, cat, st, hasPassword, en=false) {
+function buildConfirmText(type, cat, st, fingerprint, en=false) {
   if (!stOk(cat, st, type)) return en?"❌ Invalid confirmation details.":"❌ داده‌های تایید نامعتبر است.";
   if (type === 'aws') return buildAwsConfirmText(cat, st, null, null, en);
   const size = cat.sizes[st.s];
@@ -128,7 +122,7 @@ function buildConfirmText(type, cat, st, hasPassword, en=false) {
     if(size.d!=null)lines.push('Disk: '+size.d+' GB'+(type==='do'&&['i','a','o','u'].includes(fam)?' NVMe':''));
     if(size.tr!=null)lines.push('Monthly traffic: '+size.tr+' TB');
     lines.push('OS: '+escapeHtml(cat.images[st.i].n),'IPv6: '+(st.v==='1'?'enabled':'disabled'),
-      'Password: '+(hasPassword?'provided':'none'));
+      fingerprint?'SSH · <code>'+escapeHtml(fingerprint)+'</code>':'Initial access via DigitalOcean');
     if(effP!=null)lines.push('Estimated monthly cost: ~$'+effP+(cnt>1?' × '+cnt+' = ~$'+(effP*cnt).toFixed(2):''));
     return lines.join('\n');
   }
@@ -136,8 +130,8 @@ function buildConfirmText(type, cat, st, hasPassword, en=false) {
   const diskLine = size.d != null ? `\n💽 دیسک: ${size.d} GB${(type === 'do' && (fam === 'i' || fam === 'a' || fam === 'o' || fam === 'u')) ? ' NVMe' : ''}` : '';
   const trLine = size.tr != null ? `\n📶 ترافیک ماهانه: ${size.tr} TB` : '';
   const countLine = cnt > 1 ? `\n🔢 تعداد: <b>${cnt}</b> (نام‌ها: ${expandBatchNames(type, st.name, cnt).map(n => `<code>${escapeHtml(n)}</code>`).join('، ')})` : '';
-  return `✅ <b>تایید نهایی</b>\n\n📝 نام: <code>${escapeHtml(st.name)}</code>${countLine}\n📍 منطقه: ${escapeHtml(cat.regions[st.r].n)}\n🧩 نوع CPU: ${escapeHtml(familyLabel(type, fam))}\n💾 پلن: ${escapeHtml(size.n)}\n🔖 Slug: <code>${escapeHtml(size.s)}</code>${diskLine}${trLine}\n💿 OS: ${escapeHtml(cat.images[st.i].n)}\n🌐 IPv6: ${st.v === '1' ? 'فعال' : 'غیرفعال'}\n🔑 رمز: ${hasPassword ? 'دارد' : 'ندارد'}${priceLine}`;
+  return `✅ <b>تایید نهایی</b>\n\n📝 نام: <code>${escapeHtml(st.name)}</code>${countLine}\n📍 منطقه: ${escapeHtml(cat.regions[st.r].n)}\n🧩 نوع CPU: ${escapeHtml(familyLabel(type, fam))}\n💾 پلن: ${escapeHtml(size.n)}\n🔖 Slug: <code>${escapeHtml(size.s)}</code>${diskLine}${trLine}\n💿 OS: ${escapeHtml(cat.images[st.i].n)}\n🌐 IPv6: ${st.v === '1' ? 'فعال' : 'غیرفعال'}\n🔑 ${fingerprint?'SSH · <code>'+escapeHtml(fingerprint)+'</code>':'دسترسی اولیه از طریق DigitalOcean'}${priceLine}`;
 }
 
-return { confirmButtons, buildConfirmText, creationInvalid, ipv6Buttons, passwordChoiceButtons, regionButtons, resolveSize, resolveImage, creationExpired, buildFamilyText, familyButtons, sizeButtons, sizeEmptyKb, buildSizeText, imageButtons };
+return { confirmButtons, buildConfirmText, creationInvalid, ipv6Buttons, regionButtons, resolveSize, resolveImage, creationExpired, buildFamilyText, familyButtons, sizeButtons, sizeEmptyKb, buildSizeText, imageButtons };
 }

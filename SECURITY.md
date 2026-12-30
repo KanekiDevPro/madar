@@ -8,6 +8,12 @@ In your private report, include the affected revision, component, role, impact a
 
 **Private contact on Telegram** — [@Mr_KanekiDev](https://t.me/Mr_KanekiDev). Start with a direct message asking the maintainer to acknowledge your request. Wait for a reply before sharing a redacted report. Do not use a public group or the server management bot.
 
+## Upgrading from 1.0.0 or earlier
+
+A password hidden by a Telegram spoiler is still part of the message. Older versions could also place passwords in DigitalOcean user data. Confirm that you have another way to sign in before rotating any affected credentials. Change active passwords at the provider or on the host, including anywhere you reused them. Remove old messages where possible and review sign-ins. An update cannot change an existing password or remove old metadata, exports or forwarded messages.
+
+Never send root passwords or private SSH keys to the bot. The `/password` command is for signing in to the panel.
+
 ## Protect an installation
 
 - Use separate secrets per environment and the least provider permissions required. Protect Telegram admin accounts and the first admin's static-login scope.
@@ -24,6 +30,14 @@ In your private report, include the affected revision, component, role, impact a
 در گزارش خصوصی نسخه، بخش، نقش، اثر و مراحل بازتولید با دادهٔ ساختگی را بفرستید. رمز، کد، نشانی وب‌هوک، شناسهٔ کاربر و حساب، IP واقعی، گزارش خام و پشتیبان را حذف کنید. زمان مشخصی برای پاسخ تضمین نمی‌کنیم.
 
 **راه تماس خصوصی در تلگرام** — به [@Mr_KanekiDev](https://t.me/Mr_KanekiDev) پیام مستقیم بدهید. ابتدا فقط درخواست تأیید دریافت کنید. پس از پاسخ نگهدارنده، گزارش پاک‌سازی‌شده را در همان گفت‌وگوی خصوصی بفرستید. از گروه عمومی یا ربات مدیریت سرور استفاده نکنید.
+
+### ارتقا از 1.0.0 و نسخه‌های قدیمی‌تر
+
+رمزی که تلگرام زیر پوشش پیام مخفی می‌کند همچنان در پیام وجود دارد. در نسخه‌های قبلی ممکن بود رمز در داده‌های اولیهٔ سرور DigitalOcean هم باقی بماند. ابتدا از وجود راه ورود جایگزین مطمئن شوید. هر رمز متأثری را که هنوز معتبر است، روی سرور یا از طریق دیتاسنتر تغییر دهید. اگر همان رمز را جای دیگری به کار برده‌اید، آنجا هم عوضش کنید. پیام قدیمی را در صورت امکان پاک کنید و سابقهٔ ورودها را بررسی کنید. به‌روزرسانی مدار به‌تنهایی رمز قبلی را باطل نمی‌کند و نسخه‌های ارسال‌شده، فراداده یا بکاپ‌های قبلی را پاک نمی‌کند.
+
+رمز root و کلید خصوصی SSH را به ربات نفرستید. فرمان `/password` برای ورود به پنل است.
+
+### نگهداری امن
 
 برای هر محیط اسرار جدا و کمترین مجوز لازم را به کار ببرید. از حساب مدیران تلگرام، دسترسی مدیریت ورکر، خروجی‌ها و کلید رمزگذاری محافظت کنید. در صورت افشا، دسترسی آسیب‌دیده را محدود و رمز و نشست مربوط را لغو کنید. شواهد پالایش‌شده را خصوصی نگه دارید و فعالیت را با سوابق ارائه‌دهنده بسنجید. پیش از تغییر کلید برای بازیابی برنامه داشته باشید، زیرا ممکن است اطلاعات قبلی خوانده نشوند. [معماری](docs/architecture.fa.md) و [محدودهٔ نقش‌ها](docs/operations.fa.md) را بخوانید.
 

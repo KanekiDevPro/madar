@@ -13,8 +13,8 @@ function fixture({denyDelete=false, operator=false}={}) {
     ?Response.json({ok:false,description:'private-fixture'},{status:403})
     :Response.json({ok:true, result:{message_id:seq}}));
   const payloads = method => calls.filter(c=>c.url.endsWith('/'+method)).map(c=>JSON.parse(c.body));
-  async function send(text,{user=123,type='private',button=false}={}) {
-    const id=++seq, from={id:user}, message={message_id:id,from,chat:{id:user,type}};
+  async function send(text,{user=123,type='private',button=false,chat=user}={}) {
+    const id=++seq, from={id:user}, message={message_id:id,from,chat:{id:chat,type}};
     const body=button ? {callback_query:{from,id:'nav-'+id,message,data:text}} : {message:{...message,text}};
     const pending=[], start=calls.length;
     const response=await worker.fetch(new Request('https://audit.invalid/',{
@@ -220,7 +220,7 @@ test('private AWS input and expired callbacks keep guidance localized without ec
   assert.equal(await env.KV.get('st_123'),null);
   await env.KV.put('st_123',JSON.stringify({k:'wiz',stage:'pwd',pv:'changed'}));
   const interrupted=await send('not-a-real-password');
-  assert.match(interrupted.text,/delete your password message/);
+  assert.match(interrupted.text,/delete your message manually/i);
   assert(!interrupted.text.includes('not-a-real-password'));
   const id=crypto.randomUUID();
   await env.KV.put('bot-find:123:'+id,JSON.stringify({rawTerm:'private-invalid',expires:Date.now()-1}));
@@ -368,4 +368,25 @@ test('creation receipts retain regional pricing and English through IP allocatio
       assert.match(format({...item,en:false}),/ایجاد شد/);
     }
   }
+});
+
+test('panel access requires a matching private chat and a clean HTTPS address; token stays in the fragment',async()=>{
+  const {env,send,calls}=fixture();
+  env.PANEL_URL='https://panel.invalid';
+  for(const options of [{type:'group'},{type:null},{chat:456}]){
+    assert.equal(await send('live_connect',{button:true,...options}),null);
+    assert.equal(await send('/password',options),null);
+  }
+  for(const address of ['http://panel.invalid','https://fixture@panel.invalid','https://panel.invalid/?x=1','https://panel.invalid/#fragment']){
+    env.PANEL_URL=address;
+    await send('live_connect',{button:true});
+  }
+  assert.equal([...env.KV.data.keys()].filter(k=>k.startsWith('liveboot_')).length,0);
+  env.PANEL_URL='https://panel.invalid/';
+  const message=await send('live_connect',{button:true});
+  const link=new URL(message.reply_markup.inline_keyboard[0][0].url);
+  assert.equal(link.origin,'https://panel.invalid');
+  assert.equal(link.search,'');
+  assert.match(link.hash,/^#bootstrap=[\w-]+\.[\w-]+$/);
+  assert.ok(calls.every(c=>c.redirect==='manual'));
 });

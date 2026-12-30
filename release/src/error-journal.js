@@ -20,6 +20,11 @@ export function sanitizeErrorText(value, max = 240) {
   const source = value == null
     ? ''
     : (typeof value === 'object' && value !== null && 'message' in value ? String(value.message || '') : String(value));
+  // Do not try to reconstruct a partially quoted password, key or POST body.
+  // Drop the entire diagnostic if it looks like a credential assignment.
+  if (/\b(?:root[_-]?pass(?:word)?|password|pwd|bootstrap|api[_-]?key|aws[_-]?secret(?:accesskey)?|bot[_-]?token|x-telegram-bot-api-secret-token)["']?\s*[:=]|api\.telegram\.org\/bot|-----BEGIN [A-Z ]*PRIVATE KEY-----/i.test(source)) {
+    return '[redacted]';
+  }
   const cleaned = source
     .replace(/\bBearer\s+[A-Za-z0-9._~+/-]+=*/gi, 'Bearer ***')
     .replace(/\bX-Auth-Key\s*:\s*[^\s,;]+/gi, 'X-Auth-Key: ***')
@@ -34,7 +39,7 @@ export function sanitizeErrorText(value, max = 240) {
 
 /** @param {{context:string,error:unknown,at?:number}} input */
 export function errorEntry({ context, error, at = Date.now() }) {
-  return { context: String(context || 'unknown').slice(0, 64), message: sanitizeErrorText(error) || 'unknown error', at };
+  return { context: sanitizeErrorText(context, 64) || 'unknown', message: sanitizeErrorText(error) || 'unknown error', at };
 }
 
 /**
@@ -67,12 +72,7 @@ export function createErrorThrottle(windowMs = ERROR_THROTTLE_MS, maxKeys = 300)
 export async function recordError({ read, write, userId, context, error, now = Date.now(), keep = LAST_ERROR_KEEP }) {
   const target = String(userId == null ? 'system' : userId);
   const entry = errorEntry({ context, error, at: now });
-  let list = [];
-  try {
-    const raw = await read(LAST_ERROR_KEY_PREFIX + target);
-    const parsed = raw ? JSON.parse(raw) : [];
-    if (Array.isArray(parsed)) list = parsed.filter(e => e && typeof e === 'object' && typeof e.context === 'string');
-  } catch {}
+  let list = await readErrors({read,userId:target});
   // Same context replaces its older entry: five distinct contexts are more
   // useful than five copies of one repeating failure.
   list = [entry, ...list.filter(e => e.context !== entry.context)].slice(0, Math.max(1, keep));
@@ -86,7 +86,9 @@ export async function readErrors({ read, userId }) {
   try {
     const raw = await read(LAST_ERROR_KEY_PREFIX + target);
     const parsed = raw ? JSON.parse(raw) : [];
-    return Array.isArray(parsed) ? parsed.filter(e => e && typeof e === 'object' && typeof e.context === 'string') : [];
+    if (!Array.isArray(parsed)) return [];
+    return parsed.filter(e => e && typeof e === 'object' && typeof e.context === 'string')
+      .map(e => errorEntry({context:e.context, error:e.message, at:Number(e.at)||0}));
   } catch {
     return [];
   }

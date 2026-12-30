@@ -95,3 +95,21 @@ test('the panel renders the recorded failure and hides nothing when it is absent
   assert.match(app, /data-last-error/, 'the connected panel renders a visible banner');
   assert.match(app, /state\.lastError=null;/, 'a new session must not inherit the previous notice');
 });
+
+test('provisioning credentials, bot endpoints and panel links are scrubbed on read and write',async()=>{
+  const marker='SyntheticValue845';
+  const raw=[
+    'payload '+JSON.stringify({root_pass:marker}),
+    'password='+marker, 'rootPassword: '+marker, 'X-Telegram-Bot-Api-Secret-Token: '+marker,
+    'https://api.telegram.org/bot12345:'+marker+'/sendMessage',
+    'https://panel.invalid/#bootstrap='+marker+'.seal',
+    'https://panel.invalid/?bootstrap='+marker+'.seal'
+  ];
+  for(const message of raw){
+    let value=JSON.stringify([{context:'previous',at:1,message}]);
+    const store={read:async()=>value,write:async(_,s)=>{value=s;},userId:'123'};
+    assert.ok(!JSON.stringify(await readErrors(store)).includes(marker));
+    await recordError({...store,context:'current',error:new Error(message)});
+    assert.ok(!value.includes(marker));
+  }
+});

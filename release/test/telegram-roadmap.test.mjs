@@ -15,7 +15,11 @@ async function fixture(accounts=[provider]){
   const records=Array.from({length:23},(_,i)=>server(i+1));
   const calls=mockNetwork((url,opts)=>{
     const {hostname,pathname}=new URL(url);
+    if(hostname==='api.digitalocean.com'&&pathname==='/v2/droplets'){
+      return Response.json(opts.method==='POST'?{droplet:{id:77,name:'lab-node',networks:{v4:[{type:'public',ip_address:'192.0.2.77'}]}}}:{droplets:[],meta:{total:0}});
+    }
     if(hostname==='api.linode.com'){
+      if(opts.method==='POST'&&pathname.endsWith('/instances'))return Response.json(server(42));
       return Response.json(pathname.endsWith('/42')?server(42):{data:records,pages:1,page:1,results:records.length});
     }
     if(hostname!=='api.telegram.org')throw new Error('unexpected mock destination');
@@ -130,7 +134,7 @@ test('operation date and action are combined before applying display limit',asyn
   assert.equal(receiptFilters(['2026-02-30']),null);
 });
 
-test('saved template validates against active catalog and goes to password choice, with no provisioning',async()=>{
+test('saved template validates against active catalog and requires a saved SSH key, with no provisioning',async()=>{
   const {send,env,calls,auth}=await fixture();
   const id=crypto.randomUUID();
   const sample={name:'Minimal',providerId:provider.id,region:'eu-central',image:'linode/debian12',size:'g6-nanode-1',id};
@@ -140,7 +144,7 @@ test('saved template validates against active catalog and goes to password choic
   await env.KV.put(key,JSON.stringify(catalog));
   assert.ok(buttons(await send('create_start',123,true)).includes('template:'+id));
   assert.match((await send('template:'+id,123,true)).text,/Minimal/);
-  assert.match((await send('sample-node')).text,/Root/);
+  assert.match((await send('sample-node')).text,/SSH/);
   await send('we|sample-node|0|0|0|1|0|1',123,true);
   assert.equal(await env.KV.get('st_123'),null);
   await env.KV.put(key,JSON.stringify({...catalog,sizes:[]}));
@@ -368,4 +372,83 @@ test('an invalid referral returns the recipient error in the active bot language
    assert.equal(result.status,409);
    assert.match(result.message,lang==='en'?/another operator/:/گیرنده/);
  }
+});
+
+test('legacy Telegram secrets and stale Linode confirmations never reach a message, provider or watch',async()=>{
+  const {send,env,calls,messages}=await fixture();
+  const marker='Synthetic'+crypto.randomUUID().replaceAll('-','');
+  await env.KV.put('st_123',JSON.stringify({k:'wiz',stage:'pwd',pv:'linode|dc_audit'}));
+  await send(marker);
+  assert.ok(calls.some(c=>c.url.endsWith('/deleteMessage')));
+  assert.equal(await env.KV.get('st_123'),null);
+  for(const command of ['ask|dc_audit|password_reset|42','exec|dc_audit|password_reset|42',
+    'menu_rebuild|dc_audit|42','exec|dc_audit|rebuild|42|linode/debian12']){
+    const sent=await send(command,123,true);
+    assert.match(sent.text,/#servers/);
+    assert.ok(buttons(sent).includes('live_connect'));
+  }
+  for(const en of [true,false])for(const render of [hooks.renderSingleIpText,hooks.renderBatchIpText]){
+    const result=render({en,baseName:'lab',items:[{name:'lab',id:1}],passPart:marker});
+    assert.ok(!result.includes(marker));
+  }
+  assert.ok(!JSON.stringify(messages()).includes(marker));
+  assert.ok(!calls.some(c=>c.url.includes('api.linode.com')));
+});
+
+test('Linode Telegram creation confirms the selected SSH fingerprint and rechecks ownership before dispatch',async()=>{
+  for(const remove of [true,false]){
+    const {send,env,calls,auth,messages}=await fixture();
+    const {sshFingerprint}=await import('../src/ssh-public.js');
+    const publicKey='ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIOMqqnkVzrm0SdG6UOoqKLsabgH5C9okWi0dh2l9GKJl';
+    const key={id:crypto.randomUUID(),name:'Personal',publicKey,fingerprint:await sshFingerprint(publicKey)};
+    auth.set('workspace:123',{keys:[key]});
+    await env.KV.put('catalog5_linode_dc_audit',JSON.stringify({regions:[{s:'eu-central',n:'EU'}],
+      sizes:[{s:'g6-nanode-1',n:'Nano'}],images:[{s:'linode/debian12',n:'Debian'}]}));
+    await send('create_start',123,true);
+    await send('lab-node');
+    const ask=await send('wi|lab-node|0|0|0',123,true);
+    assert.ok(buttons(ask).includes('wssh|'+key.id));
+    const count=await send('wssh|'+key.id,123,true);
+    const confirm=await send(buttons(count)[0],123,true);
+    assert.ok(confirm.text.includes(key.fingerprint));
+    const go=buttons(confirm)[0];
+    assert.match(go,/^wgo\|/);
+    if(remove) auth.set('workspace:123',{keys:[]});
+    const oldWizard=await env.KV.get('st_123');
+    await send(go,123,true);
+    if(!remove){
+      assert.match(messages().at(-1).text,/ایجاد شد/);
+      // A second click gets its own callback ID, even if KV still has the confirmation.
+      await env.KV.put('st_123',oldWizard);
+      await send(go,123,true);
+    }
+    const posts=calls.filter(c=>c.url.includes('api.linode.com')&&c.method==='POST');
+    assert.equal(posts.length,remove?0:1);
+    if(!remove){
+      const body=JSON.parse(posts[0].body);
+      assert.deepEqual(body.authorized_keys,[publicKey]);
+      assert.equal(Object.hasOwn(body,'root_pass'),false);
+    }
+    assert.doesNotMatch(JSON.stringify(messages()),/tg-spoiler|wp\|ask/);
+  }
+});
+
+test('DigitalOcean Telegram creation needs no password and writes no login material to metadata',async()=>{
+  const {send,env,calls,messages}=await fixture([{...provider,type:'do'}]);
+  await env.KV.put('catalog5_do_dc_audit',JSON.stringify({
+    regions:[{s:'fra1',n:'Frankfurt'}],sizes:[{s:'s-1vcpu-1gb',n:'Basic',rg:['fra1']}],
+    images:[{s:'ubuntu-24-04-x64',n:'Ubuntu'}]
+  }));
+  await send('create_start',123,true);
+  await send('lab-node');
+  const ipv6=await send('wi|lab-node|0|0|0',123,true);
+  const count=await send(buttons(ipv6)[0],123,true);
+  const confirm=await send(buttons(count)[0],123,true);
+  assert.match(confirm.text,/DigitalOcean/);
+  assert.match(buttons(confirm)[0],/^wgo\|/);
+  await send(buttons(confirm)[0],123,true);
+  const posts=calls.filter(c=>new URL(c.url).hostname==='api.digitalocean.com'&&c.method==='POST');
+  assert.equal(posts.length,1);
+  assert.equal('user_data' in JSON.parse(posts[0].body),false);
+  assert.doesNotMatch(JSON.stringify(messages()),/tg-spoiler|wp\|ask|root_pass|chpasswd/);
 });

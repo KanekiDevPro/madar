@@ -71,7 +71,7 @@ async function awsJson(env, spec, targetAction, body, provider) {
   }
   try {
     const res = await fetch(signed.url, {
-      method: 'POST',
+      redirect: 'manual', method: 'POST',
       headers: {
         ...signed.headers,
         'Content-Type': `application/x-amz-json-${spec.json}`,
