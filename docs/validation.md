@@ -6,7 +6,9 @@ From `release/`, run `npm run test:restore` after installing dependencies. The d
 
 From a clean extraction use [the release checklist](release.md). After building the Worker, run `npm run test:a11y` in `release/`. This starts a disposable loopback demo, uses Chromium and axe-core with the local administrator fixture, and checks the landing page, sign-in, two directions, server details and eight sections at desktop and phone widths. It checks selected WCAG rules. It cannot establish screen reader usability or conformance.
 
-For a registry-backed review run `npm audit --include=dev --include=optional --audit-level=high` and `npm audit signatures` in a clean install with registry access. See [npm audit](https://docs.npmjs.com/cli/v11/commands/npm-audit/). Do not rely on offline advisory counts. The updated tools use ws 8.23.1. See [GHSA-37g9-w4hg-h9qr](https://github.com/advisories/GHSA-37g9-w4hg-h9qr).
+For a registry-backed review run `npm audit --include=dev --include=optional --audit-level=high` and `npm audit signatures` in a clean install with registry access. See [npm audit](https://docs.npmjs.com/cli/v11/commands/npm-audit/). Do not rely on offline advisory counts.
+
+Miniflare pins an older version of `ws`. The override in `release/package.json` selects [8.23.4](https://github.com/advisories/GHSA-25qv-j4h4-x525). On the next Miniflare upgrade, check `npm ls ws` and remove the override once the dependency resolves to a patched version on its own.
 
 ## Independent review before a public release
 
