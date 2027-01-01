@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {createApiClient,ApiError,normalizeServer,normalizePanelPrefs,panelPrefsUpdatedAt,knownNumber,csvCell,doCoverageAlert,doCoverageBasis,DO_COVERAGE_THRESHOLD,buildServersCsv,SERVER_CSV_COLUMNS} from './api-client.js';
+import {createApiClient,ApiError,matchesReceipt,normalizeServer,normalizePanelPrefs,panelPrefsUpdatedAt,knownNumber,csvCell,doCoverageAlert,doCoverageBasis,DO_COVERAGE_THRESHOLD,buildServersCsv,SERVER_CSV_COLUMNS} from './api-client.js';
 const origin='https://panel.invalid';
 test('a viewer can request one server timeline without dispatching or reconciling an operation',async()=>{
   const {client,calls,setResponder}=setup();
@@ -143,4 +143,23 @@ test('only the snapshot listing route can use the read-only action exception',as
   for(const path of ['/api/create-server','/api/workspace/save','/api/operator-access/update'])
     await assert.rejects(client.request(path,options),error=>error.status===403);
   assert.equal(calls.length,2);
+});
+
+test('only a matching create refusal before dispatch can disambiguate 503',async()=>{
+  const {client,calls,setResponder}=setup();
+  await client.authenticate('local-admin');
+  const key='fixture-1234';
+  for(const patch of [{},{operationId:undefined},{operationId:'wrong-id'},{unknown:true},{timeout:true},{effect:true},{duplicate:true},{safeToRetry:false},{operationState:'failed'}]){
+    setResponder(()=>Response.json({error:true,operationId:key,operationState:'not-started',safeToRetry:true,...patch},{status:503}));
+    await assert.rejects(client.request('/api/create-server',{method:'POST',key,body:{}}),e=>e.uncertain===(Object.keys(patch).length!==0));
+  }
+  assert.equal(calls.filter(c=>new URL(c.url).pathname==='/api/create-server').length,9);
+});
+
+test('a receipt read must match all three identifiers before status or locks change',()=>{
+  const receipt={id:'operation-1',providerId:'dc_test',serverId:'42'};
+  assert.ok(matchesReceipt(receipt,{...receipt,serverId:42}));
+  for(const patch of [{id:undefined},{providerId:undefined},{serverId:null},{id:'other'},{providerId:'dc_else'},{serverId:'43'}]){
+    assert.equal(matchesReceipt(receipt,{...receipt,...patch}),false);
+  }
 });

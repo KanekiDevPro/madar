@@ -99,3 +99,131 @@ test('foreign-origin submissions are refused before business logic or provider c
   assert.equal(response.status, 403);
   assert.equal((await response.json()).code, 'FOREIGN_ORIGIN');
 });
+
+test('admin session can encrypt legacy tokens without disclosure and stale revisions cannot overwrite',async()=>{
+  const e=environment();
+  const plain='offline-fixture-only-123';
+  const key='providers_123';
+  await e.KV.put(key,JSON.stringify([{id:'dc_demo',type:'do',name:'Demo',token:plain}]));
+  const first=await h.mintSession('123',e);
+  const second=await h.mintSession('123',e);
+  const other=await h.mintSession('456',e);
+  const read=token=>worker.fetch(request('/api/connections',null,token),e,context);
+  const change=(body,token=first.token)=>worker.fetch(request('/api/connections/update',body,token),e,context);
+  for(const auth of ['viewer','admin']){
+    assert.equal((await read(auth)).status,403);
+    assert.equal((await change({action:'encrypt'},auth)).status,403);
+  }
+  const list=await (await read(first.token)).json();
+  assert.equal(list.legacy,1,JSON.stringify(list));
+  assert.equal(list.sessions.length,2);
+  assert.equal(list.sessions.filter(s=>s.current).length,1);
+  assert.deepEqual((await (await read(other.token)).json()).accounts,[]);
+  assert(!JSON.stringify(list).includes(plain));
+  assert(!JSON.stringify(list).includes(first.token.split('.')[0].slice(5)));
+  const body={action:'encrypt',revision:list.revision};
+  const migrated=await change(body);
+  assert.equal(migrated.status,200,await migrated.text());
+  const stored=await e.KV.get(key);
+  assert(!stored.includes(plain));
+  assert.match(JSON.parse(stored)[0].token,/^enc:/);
+  assert.equal((await h.getProviders('123',e))[0].token,plain);
+  assert.equal((await change(body)).status,409);
+  const next=await (await read(first.token)).json();
+  assert.equal(next.legacy,0);
+  assert.equal((await change({action:'others',revision:next.revision})).status,200);
+  assert.equal((await read(second.token)).status,401);
+  assert.equal((await read(other.token)).status,200);
+  assert.equal((await change({action:'all',revision:next.revision})).status,200);
+  assert.equal((await read(first.token)).status,401);
+  assert.equal(await e.KV.get(key),stored);
+});
+
+test('new sign-in code supersedes the previous one for the same admin, clears the right budget and never logs raw IP',async()=>{
+  const e=environment();
+  const ip='2001:db8::123';
+  const exchange=code=>worker.fetch(request('/api/bootstrap',{password:code},'',{'CF-Connecting-IP':ip}),e,context);
+  const seed=(user,code)=>h.setConnectPassword(e,user,code);
+  assert.ok(await seed('123','ABCD3322'));
+  assert.ok(await seed('456','XYZA5522'));
+  assert.ok(await seed('123','XYZD3444'));
+  assert.equal((await exchange('ABCD3322')).status,401);
+  assert.equal((await exchange('XYZA5522')).status,200);
+  const results=await Promise.all([exchange('XYZD3444'),exchange('XYZD3444')]);
+  assert.deepEqual(results.map(r=>r.status).sort(),[200,401]);
+  assert.ok(![...e.KV.data.keys()].some(k=>k.includes(ip)||k==='lastex'));
+});
+
+test('two editors cannot overwrite a newer account list, including after a stale KV read',async()=>{
+  const e=environment();
+  const left=await h.getProviders('123',e), right=await h.getProviders('123',e);
+  left.push({id:'dc_left',name:'a',type:'do',token:'fixture-one'});
+  right.push({id:'dc_right',name:'b',type:'do',token:'fixture-two'});
+  assert.ok(await h.saveProviders('123',left,e));
+  assert.equal(await h.saveProviders('123',right,e),false);
+  const key='providers_123';
+  const stored=await e.KV.get(key);
+  const get=e.KV.get.bind(e.KV);
+  e.KV.get=async k=>k===key?null:get(k);
+  const stale=await h.getProviders('123',e);
+  stale.push(right[0]);
+  assert.equal(await h.saveProviders('123',stale,e),false);
+  assert.equal(await get(key),stored);
+});
+
+test('token setup verifies both identities and never returns credential material',async()=>{
+  const e=environment();
+  const session=await h.mintSession('123',e);
+  const fetchList=()=>worker.fetch(request('/api/connections',null,session.token),e,context);
+  const update=body=>worker.fetch(request('/api/connections/update',body,session.token),e,context);
+  let identity='acct-one';
+  const calls=mockNetwork((url,opts)=>{
+    assert.equal(new URL(url).pathname,'/v2/account');
+    const auth=new Headers(opts.headers).get('Authorization');
+    return Response.json({account:{uuid:auth.endsWith('token-alpha')?'acct-one':identity}});
+  });
+  const fresh=await (await fetchList()).json();
+  const created=await update({action:'add',type:'do',revision:fresh.revision,token:'fixture-token-alpha'});
+  assert.equal(created.status,200,await created.text());
+  const after=await (await fetchList()).json();
+  assert.equal(after.accounts.length,1);
+  assert(!JSON.stringify(after).includes('token-alpha'));
+  const rotate={action:'rotate',type:'do',revision:after.revision,providerId:after.accounts[0].id,token:'fixture-token-beta'};
+  identity='other-account';
+  assert.equal((await update(rotate)).status,422);
+  assert.equal((await h.getProviders('123',e))[0].token,'fixture-token-alpha');
+  identity='acct-one';
+  assert.equal((await update(rotate)).status,200);
+  assert.equal((await h.getProviders('123',e))[0].token,'fixture-token-beta');
+  assert.equal((await update(rotate)).status,409);
+  assert.equal(calls.length,5);
+});
+
+test('a logged-out device disappears from the registry and older revisions cannot block a sign-out',async()=>{
+  const e=environment();
+  const first=await h.mintSession('123',e);
+  const second=await h.mintSession('123',e);
+  const call=(path,body,session)=>worker.fetch(request(path,body,session.token),e,context);
+  const old=await (await call('/api/connections',null,first)).json();
+  assert.equal(old.sessions.length,2);
+  const result=await call('/api/revoke',{},second);
+  assert.equal((await result.json()).revoked,true);
+  assert.equal((await call('/api/auth',null,second)).status,401);
+  const active=await (await call('/api/connections',null,first)).json();
+  assert.equal(active.sessions.length,1);
+  assert.equal(active.sessions[0].current,true);
+  assert.equal((await call('/api/connections/update',{action:'all',revision:'f'.repeat(64)},first)).status,200);
+  assert.equal((await call('/api/auth',null,first)).status,401);
+});
+
+test('panel read budget permits 180 requests per route and blocks the next one',async()=>{
+  const e=environment();
+  const {token}=await h.mintSession('123',e);
+  mockNetwork(()=>{throw Error('no external request expected');});
+  const read=path=>worker.fetch(request(path,null,token),e,context);
+  for(let i=1;i<=180;i++)assert.equal((await read('/api/connections')).status,200,'read '+i);
+  const limited=await read('/api/connections');
+  assert.equal(limited.status,429);
+  assert.ok(Number(limited.headers.get('retry-after'))>0);
+  assert.equal((await read('/api/workspace')).status,200);
+});

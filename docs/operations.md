@@ -17,7 +17,7 @@ For a walkthrough, use the [local demo](local.md). The following checklist descr
 | Panel viewer | Static viewer password, first configured admin's context | Inventory, billing, audit, permitted reads and presentation preferences | No provider mutations, grants or backup export |
 | Panel admin | Static password uses the first admin. Telegram session uses the authenticated admin. | Permitted provider changes, review, access management and backup tools | Some features, including bot favorites, require a Telegram session |
 
-Use `/password` without arguments in a private admin chat to get a generated single-use code. The bot tries to delete commands that include a custom code, even when validation fails. It never repeats that custom code in its reply. Delete the original message yourself if removal fails. Never send a static panel password to the bot.
+Send `/password` by itself in the private admin chat. Use the newest code once within five minutes. A new code replaces the previous one for that admin. Delete the message manually if it remains visible. Panel sessions issued before 1.0.2 require a fresh login.
 
 Sign-out removes local access immediately. Wait for confirmation before assuming a Telegram session was revoked on the Worker. Static passwords remain valid after sign-out. Leaving the page clears local state and does not request server revocation.
 
@@ -27,7 +27,7 @@ All administrators must trust one another. The shared control-plane backup spans
 
 Restore cannot shorten a recorded session revocation or overwrite a pending warning. Restored resize receipts never start a workflow. Check the provider again before acknowledging a warning. If work remains, review the current state and submit a new request.
 
-During account setup, check that your provider token disappears from the private chat. Never send a server password or private SSH key. If the prompt expires or Telegram refuses deletion, delete the message yourself.
+Sign in through Telegram and open **Settings → Accounts and sessions**. Enter provider tokens and AWS keys there. Activate a new account in the bot. Keep the old key valid until the panel has verified both identities and saved the replacement. Revoke the old key at the provider. If you see a plaintext warning, verify the encryption key, encrypt the records and reopen the list to check the count. Signing out other devices affects Telegram panel sessions for this admin. Rotate static passwords separately.
 
 ## Installation checklist
 

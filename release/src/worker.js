@@ -169,6 +169,11 @@ function acknowledgementMessage(reason) {
   return 'شناسهٔ نتیجهٔ نامعلوم تطبیق نداشت. /warnings را دوباره بزنید.';
 }
 
+function receiptStatus(row,env){
+  if(row.state==='accepted' && row.reconciliation?.outcome==='succeeded')
+    return botEnglish(env)?'Completion verified after review':'تکمیل پس از استعلام تأیید شد';
+  return operationStatusLabel(row.state,env);
+}
 function operationStatusLabel(state,env=undefined) {
   if(botEnglish(env))return ({accepted:'Accepted',succeeded:'Completion verified',unknown:'Unknown',failed:'Failed',pending:'Pending',dispatching:'Sending'})[state]||'Status unavailable';
   return ({accepted:'پذیرفته‌شده',succeeded:'تکمیل تأییدشد',unknown:'نامعلوم',failed:'ناموفق',
@@ -180,6 +185,12 @@ function operationPanelLink(providerId,id,env,whOrigin) {
   return botPanelLink('operations',[providerId,id],botEnglish(env)?'View receipt':'رسید در پنل',env,whOrigin);
 }
 
+function credentialHint(env,origin) {
+  const en=botEnglish(env);
+  return (en?'Do not send API tokens or keys in chat. Sign in through Telegram and open Settings → Accounts in the panel. Replace any key already sent.':
+    'توکن یا کلید را در چت نفرستید. با تلگرام به پنل وارد شوید و در تنظیمات، «حساب‌ها» را باز کنید. اگر کلیدی فرستاده‌اید آن را عوض کنید.')+
+    botPanelLink('settings',null,en?'Settings':'تنظیمات',env,origin);
+}
 function botPanelLink(page,key,label,env,whOrigin,prefix=' · ') {
   try {
     const url=new URL(env.PANEL_URL||env.DASHBOARD_URL||whOrigin);
@@ -274,7 +285,7 @@ async function showBotOperations(userId,chatId,env,whOrigin,args=[]) {
   if(!filters)return sendTelegramMessage(chatId,(botEnglish(env)?'Example: <code>/ops 2026-12-01 reboot server=42</code> · UTC date':'نمونه: <code>/ops 2026-12-01 reboot server=42</code> · تاریخ میلادی UTC'),env);
   const providers=await getProviders(userId,env);
   const {operations,unavailable}=await collectOperationReceipts(userId,providers,env,'admin',10,filters);
-  const rows=operations.map(row=>`• <code>${escapeHtml(row.id)}</code> · ${escapeHtml(row['action']||'—')} · ${escapeHtml(formatDate(row.dispatchedAt||row.ts)||'—')} · ${operationStatusLabel(row.state,env)} · <code>${escapeHtml(row.providerId)}</code>${operationPanelLink(row.providerId,row.id,env,whOrigin)}`);
+  const rows=operations.map(row=>`• <code>${escapeHtml(row.id)}</code> · ${escapeHtml(row['action']||'—')} · ${escapeHtml(formatDate(row.dispatchedAt||row.ts)||'—')} · ${receiptStatus(row,env)} · <code>${escapeHtml(row.providerId)}</code>${operationPanelLink(row.providerId,row.id,env,whOrigin)}`);
   const messages=[(botEnglish(env)?'<b>Recent Madar receipts</b>':'<b>رسیدهای اخیر مدار</b>')];
   if(unavailable)messages.push((botEnglish(env)?'⚠️ Some account histories are unavailable.':'⚠️ تاریخچهٔ بعضی حساب‌ها در دسترس نیست.'));
   if(rows.length)messages.push(rows.join('\n'),(botEnglish(env)?'Check: <code>/receipt accountId receiptId</code>':'برای استعلام: <code>/receipt شناسه‌حساب شناسه‌رسید</code>'));
@@ -294,7 +305,7 @@ async function showBotReceipt(userId,chatId,providerId,id,env,whOrigin) {
   const review=operation.reconciliation?.checkedAt
     ? (botEnglish(env)?'Last check: ':'آخرین استعلام: ')+formatDate(operation.reconciliation.checkedAt)+' · '+operationStatusLabel(operation.reconciliation.outcome,env)
     : (botEnglish(env)?'No check recorded.':'استعلام ثبت نشده است.');
-  return sendTelegramMessage(chatId,`<b>${botEnglish(env)?'Operation receipt':'رسید عملیات'}</b> · <code>${escapeHtml(id)}</code>\n${operationStatusLabel(operation.state,env)}\n${escapeHtml(review)}${operationPanelLink(providerId,id,env,whOrigin)}`,env);
+  return sendTelegramMessage(chatId,`<b>${botEnglish(env)?'Operation receipt':'رسید عملیات'}</b> · <code>${escapeHtml(id)}</code>\n${receiptStatus(operation,env)}\n${escapeHtml(review)}${operationPanelLink(providerId,id,env,whOrigin)}`,env);
 }
 
 async function serverTimeline(userId,provider,serverId,env,cursor=undefined) {
@@ -461,7 +472,7 @@ function trustBotCommand(text,userId,chatId,env,whOrigin,messageId=null){
     botResourceProtection,showBotBackupReport,showBotCostReport,changeBotGrant,showOperatorRequests,
     botFavorite,sendTelegramMessage,escapeHtml,botPanelLink,refreshWarningsList,storeWarningsList,
     formatWarningsList,ackByIndex,toAsciiDigits,acknowledgementMessage,getProviders,acknowledgeOperation,
-    setConnectPassword,configureShortcuts,showTrafficTrend,deleteTelegramMessage,messageId
+    setConnectPassword,rememberCodeMessage,configureShortcuts,showTrafficTrend,deleteTelegramMessage,messageId,controlCall
   });
 }
 
@@ -1142,14 +1153,18 @@ function balanceLine(bal,en=false) {
 function gbLabel(mb) { return `${Math.max(1, Math.round(mb / 1024))}GB`; }
 
 // ---------- مدیریت دیتاسنترها ----------
+// Keep the read revision out of API responses, backups and provider payloads.
+const providerSnapshots = new WeakMap();
 async function getProviders(userId, env) {
   const raw = await requiredKvGet(`providers_${userId}`, env);
-  if (raw == null) return [];
+  const out = [];
+  providerSnapshots.set(out,{owner:String(userId),revision:await sha256Hex(raw??'[]'),legacy:0});
+  if (raw == null) return out;
   try {
     const parsed = JSON.parse(raw);
     if (!Array.isArray(parsed)) throw new Error('Invalid provider list');
-    const out = [];
     for (const p of parsed) {
+      if (p && [p.token,p.awsSecret,p.awsSession].some(v=>v && typeof v==='string' && !v.startsWith('enc:'))) providerSnapshots.get(out).legacy++;
       if (!p || typeof p.id !== 'string' || !isValidCbProviderId(p.id) || !['do','linode','aws'].includes(p.type) || (p.type !== 'aws' && typeof p.token !== 'string')) throw new Error('Invalid provider record');
       if (p.type === 'aws') {
         if (!isValidAwsRegion(p.region)) {
@@ -1257,7 +1272,25 @@ async function saveProviders(userId, providers, env) {
     // No default fallthrough: unknown provider types are dropped, never persisted.
     continue;
   }
-  return safeKvPut(`providers_${userId}`, JSON.stringify(toStore), env);
+  const key = 'providers_'+userId;
+  // Callers may initialize an empty account, never overwrite a list without a read revision.
+  const snapshot=providerSnapshots.get(providers)??{owner:String(userId),revision:await sha256Hex('[]')};
+  if (!snapshot || snapshot.owner!==String(userId)) return false;
+  const serialized=JSON.stringify(toStore);
+  const next=await sha256Hex(serialized);
+  const claim=crypto.randomUUID();
+  const lock=await controlCall(env,userId,'auth',{op:'providers-claim',expected:snapshot.revision,next,claim});
+  if(!lock.ok)return false;
+  let saved=false;
+  try {
+    if(await sha256Hex((await requiredKvGet(key,env))??'[]')!==snapshot.revision)return false;
+    saved=await safeKvPut(key,serialized,env);
+    if(saved)providerSnapshots.set(providers,{owner:String(userId),revision:next,legacy:0});
+  } finally {
+    const commit=await controlCall(env,userId,'auth',{op:'providers-release',claim,saved});
+    if(!commit.ok)saved=false;
+  }
+  return saved;
 }
 // End-of-life purge for a deleted datacenter connection. Once the provider
 // record is gone its lease lifecycle can never complete, so without this the
@@ -1340,11 +1373,12 @@ function maskAwsKeyId(value) {
 // keys stay in place and nothing is written. A long-term key pair carries no
 // session token, so any previously stored token is dropped.
 // Returns {ok,name} | {notFound} | {error,message,saveFailed?}.
-async function rotateAwsProviderKeys(userId, providerId, keyId, secret, region, env) {
+async function rotateAwsProviderKeys(userId, providerId, keyId, secret, region, env, expectedRevision) {
   if (!isValidProviderId(providerId) || !isValidAwsAccessKeyId(keyId) || !isValidAwsSecretAccessKey(secret) || !isValidAwsRegion(region)) {
     return { error: true, message: '❌ ورودی کلیدهای AWS نامعتبر است.' };
   }
   const known = await getProviders(userId, env);
+  if(expectedRevision && providerSnapshots.get(known).revision!==expectedRevision)return {error:true,stale:true};
   const previous = known.find(p => p.id === providerId && p.type === 'aws');
   if (!previous) return { notFound: true };
   const previousKeys = awsKeys(env, previous);
@@ -1382,9 +1416,11 @@ async function rotateAwsProviderKeys(userId, providerId, keyId, secret, region, 
     }
     accountVerified = !!(beforeAccount && nextAccount);
   }
+  if (!accountVerified) return {error:true,accountUnconfirmed:true,message:'هویت هر دو کلید باید تأیید شود. کلید قبلی حفظ شد.'};
   // Re-read after the network round-trip so unrelated edits made meanwhile
   // (region switch, new datacenter) are not overwritten by a stale snapshot.
   const providers = await getProviders(userId, env);
+  if(providerSnapshots.get(providers).revision!==providerSnapshots.get(known).revision)return {error:true,stale:true};
   const target = providers.find(p => p.id === providerId && p.type === 'aws');
   if (!target) return { notFound: true };
   const currentKeys = awsKeys(env, target);
@@ -1407,6 +1443,71 @@ async function rotateAwsProviderKeys(userId, providerId, keyId, secret, region, 
   await saveAwsHealth(target.id, { s: 'ok', at: new Date().toISOString(), k: keyId }, env);
   return { ok: true, name: target.name, accountVerified };
 }
+async function handleConnections(request,env) {
+  const principal=env[API_PRINCIPAL];
+  const reject=(status,code,message)=>jsonResponse({error:true,code,message},status);
+  if(principal?.role!=='admin'||principal.kind!=='session')
+    return reject(403,'SESSION_REQUIRED','با تلگرام وارد پنل شوید.');
+  const owner=principal.userId;
+  const action=env[API_BODY]?.action;
+  if(action==='others'||action==='all'){
+    const result=await controlCall(env,owner,'auth',{op:'sessions-revoke',keep:action==='others'?principal.sessionId:null});
+    return result.ok?jsonResponse({ok:true}):reject(503,'UNAVAILABLE','لغو نشست تأیید نشد.');
+  }
+  const providers=await getProviders(owner,env);
+  const {revision:sourceRevision,legacy}=providerSnapshots.get(providers);
+  // Legacy rows may contain plaintext. Keep their digest internal.
+  const revisionKey=await getHmacKey(env);
+  if(!revisionKey)return reject(503,'UNAVAILABLE','کلید پنل در دسترس نیست.');
+  const revision=await hmacHex(revisionKey,'connections:'+owner+':'+sourceRevision);
+  if(request.method==='GET'){
+    const active=await controlCall(env,owner,'auth',{op:'sessions-list',keep:principal.sessionId});
+    if(!active.ok)return reject(503,'UNAVAILABLE','دریافت نشست‌ها ممکن نشد.');
+    return jsonResponse({ok:true,revision,legacy,sessions:active.sessions,
+    accounts:providers.map(({id,name,type,region})=>({id,name,type,region})),
+    regions:AWS_REGIONS.map(r=>r.s)});
+  }
+  const body=env[API_BODY];
+  const {type,providerId,keyId,secret,region,token}=body;
+  const conflict=()=>reject(409,'STALE_CONNECTIONS','فهرست حساب‌ها تغییر کرد یا ذخیره تأیید نشد. دوباره بررسی کنید.');
+  if(body.revision!==revision)return conflict();
+  if(action==='rotate' && type==='aws'){
+    const result=await rotateAwsProviderKeys(owner,providerId,keyId,secret,region,env,sourceRevision);
+    if(result.ok)return jsonResponse({ok:true});
+    if(result.saveFailed||result.stale)return conflict();
+    return reject(422,'IDENTITY_REQUIRED','هویت حساب یا دسترسی کلیدها تأیید نشد.');
+  }
+  if(providers.some(p=>p.awsInvalid||p.awsCredError||p.tokenError))
+    return reject(409,'INVALID_CONNECTION','ابتدا اتصال‌های ناخوانا را بررسی کنید.');
+  if(action==='encrypt'){
+    if(!legacy)return jsonResponse({ok:true});
+  } else if(action==='add'||action==='rotate'){
+    if(!['aws','do','linode'].includes(type))return reject(400,'INVALID_TYPE','نوع حساب نامعتبر است.');
+    const account={id:'dc_'+crypto.randomUUID(),name:nextProviderName(providers,type),type};
+    let newIdentity;
+    if(type==='aws'){
+      if(!isValidAwsAccessKeyId(keyId)||!isValidAwsSecretAccessKey(secret)||!isValidAwsRegion(region))
+        return reject(400,'INVALID_CREDENTIALS','ریجن و مشخصات کلید را بررسی کنید.');
+      Object.assign(account,{region,regions:AWS_REGIONS.map(r=>r.s),awsKeyId:keyId,awsSecretPlain:secret});
+      if((await ec2Query(account,env,'DescribeInstances',{'MaxResults':'5'})).error || !await awsCallerFingerprint(account,env))
+        return reject(422,'UNVERIFIED','دسترسی حساب تأیید نشد.');
+    } else if(['do','linode'].includes(type) && typeof token==='string' && /^\S{10,512}$/.test(token)){
+      account.token=token;
+      newIdentity=await billingAccountIdentity(account,env);
+      if(!newIdentity)
+        return reject(422,'UNVERIFIED','دسترسی حساب تأیید نشد.');
+    } else return reject(400,'INVALID_CREDENTIALS','نوع حساب و توکن را بررسی کنید.');
+    if(action==='rotate'){
+      const previous=providers.find(p=>p.id===providerId && p.type===type);
+      if(!previous || !newIdentity || await billingAccountIdentity(previous,env)!==newIdentity)
+        return reject(422,'IDENTITY_REQUIRED','هویت مشترک دو توکن تأیید نشد.');
+      previous.token=token;
+    } else providers.push(account);
+  } else return reject(400,'INVALID_ACTION','درخواست نامعتبر است.');
+  if(!await saveProviders(owner,providers,env))return conflict();
+  return jsonResponse({ok:true});
+}
+
 // ---------- AWS key health (per datacenter, last explicit probe) ----------
 // A record only describes the key it was produced with: after a rotation the
 // stored fingerprint no longer matches, so a stale verdict is never shown as
@@ -2460,8 +2561,8 @@ async function checkApiRateLimit(request, env, principal) {
   const reads = new Set(['/api/servers', '/api/billing', '/api/catalog', '/api/operation', '/api/audit', '/api/backup', '/api/backup/status', '/api/backup/retention/preview', '/api/prefs', '/api/favorites']);
   const mutations = new Set(['/api/action', '/api/create-server', '/api/alert', '/api/bot-message', '/api/backup/restore', '/api/backup/legalhold', '/api/aws/scope-migration', '/api/operation/ack', '/api/revoke', '/api/prefs/save', '/api/prefs/reset']);
   let bucket = null, limit = 0;
-  if ((request.method === 'GET' && (reads.has(path)||['/api/workspace','/api/operator-access','/api/account-reports'].includes(path))) || path==='/api/server-traffic') { bucket = 'api-read'; limit = API_READ_LIMIT; }
-  else if (request.method === 'POST' && (mutations.has(path)||['/api/workspace/save','/api/operator-access/update','/api/account-reports/settings'].includes(path))) { bucket = 'api-write'; limit = API_MUTATION_LIMIT; }
+  if ((request.method === 'GET' && (reads.has(path)||['/api/workspace','/api/connections','/api/operator-access','/api/account-reports'].includes(path))) || path==='/api/server-traffic') { bucket = 'api-read'; limit = API_READ_LIMIT; }
+  else if (request.method === 'POST' && (mutations.has(path)||['/api/workspace/save','/api/connections/update','/api/operator-access/update','/api/account-reports/settings'].includes(path))) { bucket = 'api-write'; limit = API_MUTATION_LIMIT; }
   else return null;
   const key = await sha256Hex(bucket + ':' + String(principal.userId) + ':' + path);
   const attempt = await controlCall(env, 'connect', 'auth', { op: 'attempt', key, limit });
@@ -2510,7 +2611,7 @@ async function resolveEffectiveProviders(adminId, env) {
   return { adminId: adminId || allAdminIds[0] || 'default', providers: [] };
 }
 
-const { setConnectPassword, handleConnectDiag, handleApiBootstrap, handleApiRevoke, verifyConnectPassword } = createPanelExchange({ toAsciiDigits, controlCall, jsonResponse, getKv, getAdminIds, safeKvGet, safeKvPut, BOOTFAIL_MAX, authAttemptResponse, apiBody, mintSession, bootThrottleReset, addAudit, splitCbSeal, openLiveBootstrap, safeKvDelete, livebootKey, attemptBootDelete, writeLiveBootCleanMarker, isAuthorized });
+const { setConnectPassword, rememberCodeMessage, handleConnectDiag, handleApiBootstrap, handleApiRevoke, verifyConnectPassword } = createPanelExchange({ newCbToken, toAsciiDigits, controlCall, jsonResponse, getKv, getAdminIds, safeKvGet, safeKvPut, BOOTFAIL_MAX, authAttemptResponse, apiBody, mintSession, bootThrottleReset, addAudit, splitCbSeal, openLiveBootstrap, safeKvDelete, livebootKey, attemptBootDelete, writeLiveBootCleanMarker, authenticatePrincipal });
 
 
 function formatServerForWeb(norm, p) {
@@ -4042,6 +4143,7 @@ async function handleApiCreateServer(request, baseEnv) {
     env.__retryNames = retryNames;
   }
   const prior=await controlCall(env,userId,p.id,{op:'uncertainty',resource:'create'});
+  if(!prior.ok)return jsonResponse({error:true,unknown:true,operationId:key,operationState:'unknown',safeToRetry:false,message:uncertainMessage},503);
   if(prior.ok&&prior.uncertain)return jsonResponse({error:true,message:'نتیجهٔ ساخت قبلی نامعلوم است؛ در دیتاسنتر بررسی کنید.',effect:prior.uncertain},409);
   const claimed=await controlCall(env,userId,p.id,{op:'claim',key:'create:'+key});
   if(!claimed.ok)return jsonResponse({error:true,message:'درخواست تکراری یا قفل ایمنی در دسترس نیست.',duplicate:claimed.reason==='duplicate',previous:claimed.result||null},409);
@@ -4049,7 +4151,10 @@ async function handleApiCreateServer(request, baseEnv) {
   const ran=await runWithLock(userId,p.id+':create',env,async()=>{out=await handleApiCreateServerCore(request,env);});
   // Lock not acquired: nothing was sent, so the key is released and the
   // client may retry the same request safely.
-  if (!ran) { await controlCall(env,userId,p.id,{op:'unclaim',key:'create:'+key}); return jsonResponse({error:true,message:'سرویس ثبت عملیات در دسترس نیست یا مشغول است.',operationId:key,operationState:'not-started',safeToRetry:true},503); }
+  if (!ran) {
+    const released=await controlCall(env,userId,p.id,{op:'unclaim',key:'create:'+key});
+    return jsonResponse({error:true,message:'سرویس ثبت عملیات در دسترس نیست یا مشغول است.',operationId:key,operationState:'not-started',safeToRetry:released.ok===true},503);
+  }
   const data = await out.json();
   const stored = await controlCall(env,userId,p.id,{op:'operation',id:key});
   const safety = await controlCall(env,userId,p.id,{op:'uncertainty',resource:'create'});
@@ -4598,7 +4703,8 @@ async function dispatchPanelAction(userId,b,key,env,timedScope=null){
   if(action==='restore'&&(String(preflight.id)!==serverId||preflight.status!=='off'||preflight.name!==b.confirmName))return jsonResponse({error:true},409);
   if(timedScope&&(String(preflight.id)!==String(serverId)||preflight.status!==(action==='poweron'?'off':'active')))return jsonResponse({ok:false},409);
   const st=await controlCall(env,userId,p.id,{op:'uncertainty'});
-  if(st.ok&&st.uncertain)return jsonResponse({error:true,message:'نتیجهٔ قبلی نامعلوم است؛ ابتدا در دیتاسنتر بررسی و با /ack تأیید کنید.',effect:st.uncertain},409);
+  if(!st.ok)return jsonResponse({error:true,unknown:true,operationId:key,operationState:'unknown',safeToRetry:false,message:uncertainMessage},409);
+  if(st.uncertain)return jsonResponse({error:true,message:'نتیجهٔ قبلی نامعلوم است؛ ابتدا در دیتاسنتر بررسی و با /ack تأیید کنید.',effect:st.uncertain},409);
   const claimed=await controlCall(env,userId,p.id,{op:'claim',key:'action:'+key});
   if(!claimed.ok)return jsonResponse({error:true,message:'درخواست تکراری یا Control Plane در دسترس نیست؛ وضعیت را بررسی کنید.',duplicate:claimed.reason==='duplicate',previous:claimed.result||null},409);
   /** @type {{ok?:boolean,error?:boolean,unknown?:boolean,timeout?:boolean,message?:string,operationId?:string,operationState?:string,safeToRetry?:boolean}} */
@@ -4623,10 +4729,11 @@ async function dispatchPanelAction(userId,b,key,env,timedScope=null){
     if(result.ok) result.message='درخواست پذیرفته شد؛ تکمیل با تازه‌سازی و بررسی دیتاسنتر تأیید می‌شود.';
   });
   if(!ran){
-    await controlCall(env,userId,p.id,{op:'unclaim',key:'action:'+key});
+    const released=await controlCall(env,userId,p.id,{op:'unclaim',key:'action:'+key});
     if(env.__lockFailure==='protected')return jsonResponse({error:true,code:'RESOURCE_PROTECTED',message:protectedServerMessage,operationId:key,operationState:'not-started',safeToRetry:false},409);
     const q=await controlCall(env,userId,p.id,{op:'uncertainty'});
-    return jsonResponse({error:true,message:'قفل درگیر یا نتیجهٔ قبلی نامعلوم است.',effect:q.uncertain,safeToRetry:!q.uncertain},409);
+    return jsonResponse({error:true,message:'قفل درگیر یا نتیجهٔ قبلی نامعلوم است.',effect:q.uncertain,operationId:key,operationState:'not-started',
+      safeToRetry:released.ok===true && q.ok===true && !q.uncertain && await actionRetryProof('not-started')},409);
   }
   const completed=await controlCall(env,userId,p.id,{op:'claimdone',key:'action:'+key,result:{operationId:result.operationId,operationState:result.operationState,status:result.ok?202:400}});
   if(completed.ok && result.operationState==='failed' && !result.unknown && !result.timeout){
@@ -4763,6 +4870,7 @@ export default {
       return await handleApiServers(request, env);
     }
     if (url.pathname === '/api/server-traffic') return await handleServerTraffic(request,env);
+    if (url.pathname === '/api/connections'||url.pathname === '/api/connections/update') return await handleConnections(request,env);
     if (url.pathname === '/api/workspace'||url.pathname === '/api/workspace/save') return await handleWorkspace(request,env);
     if (url.pathname === '/api/operator-access'||url.pathname === '/api/operator-access/update') return await handleOperatorAccess(request,env);
     if (url.pathname === '/api/account-reports'||url.pathname === '/api/account-reports/settings') return await handleAccountReports(request,env);
@@ -5048,7 +5156,12 @@ async function processUpdateInner(update, baseEnv, execCtx, whOrigin) {
     }
     // A user may reply to a prompt sent by 1.0.0. Discard the reply before
     // navigation can interpret it as a command, even when deletion fails.
-    const state = isCallback ? null : await getState(userId,env);
+  const state = isCallback ? null : await getState(userId,env);
+  if(state?.k==='aws_keys'||state?.k==='add_dc'){
+    const removed=await deleteTelegramMessage(chatId,messageId,env);
+    await clearState(userId,env);
+    return sendTelegramMessage(chatId,credentialHint(env,whOrigin)+(removed?'':en?' Please delete your message manually.':' پیام خود را دستی پاک کنید.'),env);
+  }
     if(state?.k==='wiz' && state.stage==='pwd'){
       const deleted=await deleteTelegramMessage(chatId,messageId,env);
       await clearState(userId,env);
@@ -5088,74 +5201,7 @@ async function processUpdateInner(update, baseEnv, execCtx, whOrigin) {
         return;
       }
 
-      // --- کلیدهای AWS دیتاسنتر جدید: Access Key ID و سپس Secret ---
-      if (state.k === 'aws_keys') {
-        const del = await deleteTelegramMessage(chatId, messageId, env);
-        const warn = del ? '' : en?'\n\n⚠️ Please delete your key message. Automatic deletion failed.':'\n\n⚠️ پیام کلید حذف خودکار نشد؛ لطفاً خودتان آن را از چت پاک کنید.';
-        if (state.stage === 'id') {
-          const keyId = text.trim();
-          if (!isValidAwsAccessKeyId(keyId)) {
-            return sendTelegramMessage(chatId, (en?`❌ Invalid Access Key ID. Check the ID and try again.${warn}`:`❌ Access Key ID معتبر نیست (نمونه: <code>AKIA…</code>). دوباره ارسال کنید:${warn}`), env, [[{ text: en?"❌ Cancel":"❌ انصراف", callback_data: "aws_cancel" }]]);
-          }
-          const rotateCarry = state.mode === 'rotate' && isValidProviderId(state.providerId) ? { mode: 'rotate', providerId: state.providerId } : {};
-          if (!(await setState(userId, { k: 'aws_keys', stage: 'secret', region: state.region, awsKeyId: keyId, ...rotateCarry }, env))) {
-            await clearState(userId, env);
-            return sendTelegramMessage(chatId, (en?`⚠️ Temporary storage failed. Start again in Accounts.`:"⚠️ ذخیره‌سازی موقت ناموفق بود؛ از «🌐 مدیریت دیتاسنترها» دوباره شروع کنید.") + warn, env, [[{ text: en?"🔙 Back":"🔙 بازگشت", callback_data: "manage_dcs" }]]);
-          }
-          return sendTelegramMessage(chatId, (en?`🔑 Send your <b>Secret Access Key</b> in this private chat. Delete your message if still visible. Saved keys are encrypted in KV.${rotateCarry.mode ? '\nThe existing key stays in place until verification.' : ''}${warn}`:`🔑 <b>Secret Access Key</b> را ارسال کنید.\n\n🔒 ربات برای حذف پیام تلاش می‌کند. اگر پیام ماند، خودتان آن را پاک کنید. کلید فقط به‌صورت رمزنگاری‌شده (AES-GCM) در KV ذخیره می‌گردد.${rotateCarry.mode ? '\n\n♻️ کلید قبلی فقط پس از تأیید کلید جدید جایگزین می‌شود.' : ''}${warn}`), env, [[{ text: en?"❌ Cancel":"❌ انصراف", callback_data: "aws_cancel" }]]);
-        }
-        const secret = text.trim();
-        const keyId = String(state.awsKeyId || '');
-        const region = state.region;
-        if (!isValidAwsAccessKeyId(keyId) || !isValidAwsSecretAccessKey(secret) || !isValidAwsRegion(region)) {
-          await clearState(userId, env);
-          return sendTelegramMessage(chatId, (en?`❌ Invalid Secret Access Key or expired session. Nothing saved. Start again in Accounts.`:"❌ Secret Access Key نامعتبر است یا جریان منقضی شده؛ از «🌐 مدیریت دیتاسنترها» دوباره شروع کنید. کلیدی ذخیره نشد.") + warn, env, [[{ text: en?"🔙 Back":"🔙 بازگشت", callback_data: "manage_dcs" }]]);
-        }
-        await clearState(userId, env);
-        if (state.mode === 'rotate') {
-          const rotateId = String(state.providerId || '');
-          const midRot = await sendTelegramMessage(chatId, (en?`⏳ Verifying replacement AWS credentials…`:"⏳ در حال بررسی کلیدهای جدید AWS..."), env);
-          const rot = await rotateAwsProviderKeys(userId, rotateId, keyId, secret, region, env);
-          if (rot.notFound) return editTelegramMessage(chatId, midRot, (en?`❌ AWS account not found. Nothing saved.`:"❌ دیتاسنتر موردنظر یافت نشد؛ هیچ کلیدی ذخیره نشد.") + warn, env, [[{ text: en?"🔙 Back":"🔙 بازگشت", callback_data: "manage_dcs" }]]);
-          if (rot.error) return editTelegramMessage(chatId, midRot, (en?`❌ Could not verify the replacement credentials. Check your account, region and permissions. Existing credentials were kept.`:`❌ کلیدهای جدید تأیید نشدند:\n${rot.message}\n\n🔒 کلید قبلی این دیتاسنتر دست‌نخورده ماند.`) + warn, env, [[{ text: en?"🔁 Retry":"🔁 تلاش دوباره", callback_data: isValidProviderId(rotateId) ? `aws_rot|${rotateId}` : 'aws_rotate_pick' }], [{ text: en?"🔙 Back":"🔙 بازگشت", callback_data: "manage_dcs" }]]);
-          const identityNote = rot.accountVerified ? '' : en?'\n⚠️ Account identity could not be matched. Check the account ID in AWS.':'\n⚠️ یکسان بودن حساب AWS قدیم و جدید قابل‌تأیید نبود. شناسهٔ حساب را در کنسول AWS بررسی کنید.';
-          return editTelegramMessage(chatId, midRot, (en?`✅ Updated AWS credentials for ${escapeHtml(rot.name)}.\nAccess Key ID: <code>${escapeHtml(maskAwsKeyId(keyId))}</code>${identityNote}\nVerify access before retiring the old key in IAM.`:`✅ کلید AWS دیتاسنتر «${escapeHtml(rot.name)}» به‌روزرسانی شد.\n\n🔑 Access Key ID: <code>${escapeHtml(maskAwsKeyId(keyId))}</code>\n🔒 کلید جدید فقط رمزنگاری‌شده در KV ذخیره شد و جایگزین کلید قبلی گردید.${identityNote}\n\n⚠️ پس از اطمینان، کلید قدیمی را در کنسول IAM غیرفعال یا حذف کنید.`) + warn, env, [[{ text: en?"🌐 Accounts":"🌐 مدیریت دیتاسنترها", callback_data: "manage_dcs" }], [{ text: en?"🏠 Main menu":"🏠 منوی اصلی", callback_data: "main_menu" }]]);
-        }
-        const mid = await sendTelegramMessage(chatId, (en?`⏳ Checking AWS access…`:"⏳ در حال بررسی دسترسی AWS..."), env);
-        const probe = await ec2Query({ type: 'aws', region, awsKeyId: keyId, awsSecretPlain: secret }, env, 'DescribeInstances', { 'MaxResults': '5' });
-        if (probe.error) {
-          return editTelegramMessage(chatId, mid, (en?`❌ AWS access could not be verified. Check credentials, region and IAM permissions. Nothing saved.`:`❌ اتصال AWS برقرار نشد:\n${probe.message}\n\nکلید ذخیره نشد.`) + warn, env, [[{ text: en?"🔁 Retry":"🔁 تلاش دوباره", callback_data: `aws_newdc|${region}` }], [{ text: en?"🔙 Back":"🔙 بازگشت", callback_data: "manage_dcs" }]]);
-        }
-        const providers = await getProviders(userId, env);
-        const newId = `dc_${crypto.randomUUID()}`;
-        providers.push({ id: newId, type: 'aws', name: nextProviderName(providers, 'aws'), region, regions: AWS_REGIONS.map(r => r.s), awsKeyId: keyId, awsSecretPlain: secret });
-        if (!(await saveProviders(userId, providers, env))) return editTelegramMessage(chatId, mid, (en?`❌ Secure storage failed. Check ENCRYPTION_KEY. Nothing saved.`:"❌ ذخیره‌سازی امن کلیدها ناموفق بود (ENCRYPTION_KEY؟). هیچ کلیدی ذخیره نشد.") + warn, env, [[{ text: en?"🔙 Back":"🔙 بازگشت", callback_data: "manage_dcs" }]]);
-        if (!(await safeKvPut(`active_provider_${userId}`, newId, env))) return editTelegramMessage(chatId, mid, (en?`❌ Account saved but inactive. Select it in Accounts.`:"❌ دیتاسنتر ذخیره شد ولی فعال‌سازی ناموفق بود؛ از «🌐 مدیریت دیتاسنترها» آن را فعال کنید.") + warn, env, [[{ text: en?"🔙 Back":"🔙 بازگشت", callback_data: "manage_dcs" }]]);
-        return editTelegramMessage(chatId, mid, (en?`✅ AWS account active (${awsRegionName(region)}). Stored keys are encrypted in KV and hidden from the panel and API.`:`✅ دیتاسنتر AWS با کلیدهای اختصاصی ساخته و فعال شد (${awsRegionName(region)}).\n\n🔒 کلیدها فقط رمزنگاری‌شده در KV ذخیره می‌شوند و در پنل/API نمایش داده نمی‌شوند.`) + warn, env, [[{ text: en?"🔙 Main menu":"🔙 منوی اصلی", callback_data: "main_menu" }]]);
-      }
 
-      // --- توکن DC جدید ---
-      if (state.k === 'add_dc') {
-        const tokDeleted = await deleteTelegramMessage(chatId, messageId, env);
-        await clearState(userId, env);
-        const tokenWarning = (tokDeleted ? '' : (en?'\n\n⚠️ Please delete your token message. Automatic deletion failed.':'\n\n⚠️ پیام توکن حذف خودکار نشد؛ لطفاً خودتان آن را از چت پاک کنید.'));
-        const token = text.trim();
-        const mid = await sendTelegramMessage(chatId, (en?"⏳ Checking token…":"⏳ در حال تایید توکن...") + tokenWarning, env);
-        if (!token || token.length < 10 || /\s/.test(token)) {
-          return editTelegramMessage(chatId, mid, (en?"❌ Invalid token.":"❌ توکن نامعتبر است.") + tokenWarning, env, [[{ text: (en?"🔙 Back":"🔙 بازگشت"), callback_data: "manage_dcs" }]]);
-        }
-        const verifyRes = await apiRequest({ type: state.type, token }, '/account', 'GET', null, env);
-        if (verifyRes.error) {
-          return editTelegramMessage(chatId, mid, (en?"❌ Could not verify the token. Check access and retry.":"❌ تأیید توکن ممکن نشد. اتصال و دسترسی خواندن حساب را بررسی کنید.") + tokenWarning, env, [[{ text: (en?"🔙 Back":"🔙 بازگشت"), callback_data: "manage_dcs" }]]);
-        }
-        const providers = await getProviders(userId, env);
-        const newId = `dc_${crypto.randomUUID()}`;
-        providers.push({ id: newId, type: state.type, name: nextProviderName(providers, state.type), token });
-        const saved = await saveProviders(userId, providers, env);
-        if (!saved) return editTelegramMessage(chatId, mid, (en?"❌ Token was not saved. Check ENCRYPTION_KEY and storage.":"❌ ذخیره‌ی امن توکن ناموفق بود (ENCRYPTION_KEY؟). توکن ثبت نشد و چیزی به‌صورت plaintext ذخیره نشده است.") + tokenWarning, env, [[{ text: (en?"🔙 Back":"🔙 بازگشت"), callback_data: "manage_dcs" }]]);
-        if (!(await safeKvPut(`active_provider_${userId}`, newId, env))) return editTelegramMessage(chatId, mid, (en?"❌ Account saved. Open Manage accounts to activate it.":"❌ دیتاسنتر ذخیره شد ولی فعال‌سازی ناموفق بود؛ از «🌐 مدیریت دیتاسنترها» آن را فعال کنید.") + tokenWarning, env, [[{ text: (en?"🔙 Back":"🔙 بازگشت"), callback_data: "manage_dcs" }]]);
-        return editTelegramMessage(chatId, mid, (en?"✅ Token verified. Account active. Check connectivity with /health.":"✅ توکن تایید و دیتاسنتر فعال شد!") + tokenWarning, env, [[{ text: (en?"🔙 Main menu":"🔙 منوی اصلی"), callback_data: "main_menu" }]]);
-      }
 
       // --- تایید حذف با تایپ نام ---
       // --- تایید ریستور با تایپ نام (داده‌های فعلی بازنویسی می‌شوند) ---
@@ -5325,8 +5371,7 @@ async function processUpdateInner(update, baseEnv, execCtx, whOrigin) {
     else if (text === "aws_add_all") {
       const regionAll = awsDefaultRegion(env);
       if (!awsEnvReady(env)) {
-        if (!(await setState(userId, { k: 'aws_keys', stage: 'id', region: regionAll }, env))) return editTelegramMessage(chatId, messageId, "⚠️ ذخیره‌سازی موقت ناموفق بود؛ دوباره تلاش کنید.", env, [[{ text: (en ? "🔙 Back" : "🔙 بازگشت"), callback_data: "manage_dcs" }]]);
-        return editTelegramMessage(chatId, messageId, `${en ? "☁️ <b>Add AWS (all regions)</b>\n\nNo Worker credentials configured. Enter keys for this account. Default region · " : "☁️ <b>افزودن AWS (همه ریجن‌ها)</b>\n\nاعتبار AWS روی ورکر تنظیم نشده؛ کلیدهای همین دیتاسنتر را وارد کنید. ریجن فعال پیش‌فرض: "}${awsRegionName(regionAll)}${en ? " (You can change this later.)\n\nSend the <b>Access Key ID</b>. Delete it yourself if still visible." : " (بعداً از «تعویض ریجن AWS» قابل تغییر است).\n\n<b>Access Key ID</b> را ارسال کنید. اگر پیام ماند، خودتان آن را پاک کنید."}`, env, [[{ text: (en ? "❌ Cancel" : "❌ انصراف"), callback_data: "aws_cancel" }]]);
+      return editTelegramMessage(chatId, messageId, credentialHint(env,whOrigin), env, [[{text:en?'Accounts':'حساب‌ها',callback_data:'manage_dcs'}]]);
       }
       await editTelegramMessage(chatId, messageId, (en ? "⏳ Checking access…" : "⏳ در حال بررسی دسترسی .."), env, []);
       const probeAll = await ec2Query({ region: regionAll }, env, 'DescribeInstances', { 'MaxResults': '5' });
@@ -5409,37 +5454,19 @@ async function processUpdateInner(update, baseEnv, execCtx, whOrigin) {
     else if (text.startsWith("add_dc_")) {
       const type = text.substring(7);
       if (type !== 'do' && type !== 'linode' && type !== 'aws') return;
-      if (type === 'aws') {
-        // AWS credentials are entered for THIS datacenter and stored encrypted;
-        // the legacy Worker secrets remain a fallback for older records.
-        return editTelegramMessage(chatId, messageId, en?"☁️ <b>Add AWS account</b>\n\nChoose a region. Enter the access key ID and secret in separate messages when prompted. Keys are encrypted for storage. Delete any credential message that remains visible.":`☁️ <b>افزودن دیتاسنتر AWS</b>
-
-🔐 کلیدهای دسترسی همین دیتاسنتر را در دو مرحله می‌فرستید؛ پیام‌ها حذف و کلیدها فقط رمزنگاری‌شده در KV ذخیره می‌شوند.
-(نصب‌های قدیمی بدون کلید، از Secrets ورکر استفاده می‌کنند.)
-
-ریجن را انتخاب کنید:`, env, awsRegionButtons(en));
-      }
-      if (!(await setState(userId, { k: 'add_dc', type }, env))) {
-        return editTelegramMessage(chatId,messageId,en?'⚠️ Could not start setup. Do not send a token. Try again from Accounts.':'⚠️ راه‌اندازی شروع نشد. توکن نفرستید. از مدیریت حساب‌ها دوباره تلاش کنید.',env,
-          [[{text:en?'🔙 Accounts':'🔙 حساب‌ها',callback_data:'manage_dcs'}]]);
-      }
-      await editTelegramMessage(chatId, messageId, (en?`🔧 Send your ${type==="do"?"DigitalOcean":"Linode"} API token now.\n\n🔒 The bot will attempt to delete the token message. Delete it yourself if it remains visible. Use /cancel to stop.`:`${en ? "🔧 Send your " : "🔧 لطفاً توکن API "}${type.toUpperCase()}${en ? " API token.\n\n🔒 The bot will try to delete your token message after reading it." : " خود را ارسال کنید:\n\n🔒 ربات برای حذف پیام تلاش می‌کند. اگر پیام ماند، خودتان آن را پاک کنید."}`), env, [[{ text: (en?"❌ Cancel":"❌ انصراف"), callback_data: "manage_dcs" }]]);
+      return editTelegramMessage(chatId, messageId, credentialHint(env,whOrigin), env, [[{text:en?'Accounts':'حساب‌ها',callback_data:'manage_dcs'}]]);
     }
     else if (tag === "aws_newdc") {
       const region = parts[1];
       if (!isValidAwsRegion(region)) return editTelegramMessage(chatId, messageId, (en ? "❌ Invalid region." : "❌ ریجن نامعتبر است."), env, [[{ text: (en ? "🔙 Back" : "🔙 بازگشت"), callback_data: "manage_dcs" }]]);
-      if (!(await setState(userId, { k: 'aws_keys', stage: 'id', region }, env))) return editTelegramMessage(chatId, messageId, (en?`⚠️ Temporary storage failed. Try again.`:"⚠️ ذخیره‌سازی موقت ناموفق بود؛ دوباره تلاش کنید."), env, [[{ text: en?"🔙 Back":"🔙 بازگشت", callback_data: "manage_dcs" }]]);
-      return editTelegramMessage(chatId, messageId, en?`🔑 <b>AWS · ${awsRegionName(region)}</b>\n\nSend your <b>Access Key ID</b> (e.g. <code>AKIA…</code>). Delete the message if it remains visible.`:`${en ? "🔑 <b>AWS credentials — " : "🔑 <b>کلیدهای AWS — "}${awsRegionName(region)}${en ? "</b>\n\nSend your <b>Access Key ID</b> (e.g. <code>AKIA…</code>).\n\n🔒 The bot will try to delete your next message." : "</b>\n\n<b>Access Key ID</b> را ارسال کنید (نمونه: <code>AKIA…</code>).\n\n🔒 ربات برای حذف پیام تلاش می‌کند. اگر پیام ماند، خودتان آن را پاک کنید."}`, env, [[{ text: (en?"❌ Cancel":"❌ انصراف"), callback_data: "aws_cancel" }]]);
+      return editTelegramMessage(chatId, messageId, credentialHint(env,whOrigin), env, [[{text:en?'Accounts':'حساب‌ها',callback_data:'manage_dcs'}]]);
     }
     else if (tag === "aws_rot") {
       const rotTargetId = parts[1] || '';
       if (!isValidProviderId(rotTargetId)) return editTelegramMessage(chatId, messageId, (en?`❌ Invalid account ID.`:"❌ شناسه دیتاسنتر نامعتبر است."), env, [[{ text: en?"🔙 Back":"🔙 بازگشت", callback_data: "manage_dcs" }]]);
       const rotTarget = (await getProviders(userId, env)).find(p => p.id === rotTargetId && p.type === 'aws');
       if (!rotTarget) return editTelegramMessage(chatId, messageId, (en?`❌ AWS account not found.`:"❌ دیتاسنتر AWS یافت نشد."), env, [[{ text: en?"🔙 Back":"🔙 بازگشت", callback_data: "manage_dcs" }]]);
-      if (!(await setState(userId, { k: 'aws_keys', stage: 'id', mode: 'rotate', providerId: rotTarget.id, region: rotTarget.region }, env))) {
-        return editTelegramMessage(chatId, messageId, (en?`⚠️ Temporary storage failed. Try again.`:"⚠️ ذخیره‌سازی موقت ناموفق بود؛ دوباره تلاش کنید."), env, [[{ text: en?"🔙 Back":"🔙 بازگشت", callback_data: "manage_dcs" }]]);
-      }
-      return editTelegramMessage(chatId, messageId, (en?`🔑 <b>Rotate AWS credentials · ${escapeHtml(rotTarget.name)}</b>\nCurrent ID: <code>${escapeHtml(maskAwsKeyId(rotTarget.awsKeyId))}</code>\nRegion: ${awsRegionName(rotTarget.region)}\nSend the new Access Key ID. Existing credentials stay in place until verification. Delete your message if still visible.`:`${en ? "🔑 <b>Rotate AWS keys — " : "🔑 <b>چرخش کلید AWS — "}${escapeHtml(rotTarget.name)}${en ? "</b>\n\n🔑 Current key · <code>" : "</b>\n\n🔑 کلید فعلی: <code>"}${escapeHtml(maskAwsKeyId(rotTarget.awsKeyId))}${en ? "</code>\n🌍 Region · " : "</code>\n🌍 ریجن: "}${awsRegionName(rotTarget.region)}${en ? "\n\nSend the new <b>Access Key ID</b> (e.g. <code>AKIA…</code>).\n\n🔒 The current key stays active until verification. The bot will try to delete your message." : "\n\n<b>Access Key ID جدید</b> را ارسال کنید (نمونه: <code>AKIA…</code>).\n\n🔒 کلید قبلی تا تأیید کلید جدید سر جایش می‌ماند؛ ربات برای حذف پیام تلاش می‌کند. اگر پیام ماند، خودتان آن را پاک کنید."}`), env, [[{ text: en?"❌ Cancel":"❌ انصراف", callback_data: "aws_cancel" }]]);
+      return editTelegramMessage(chatId, messageId, credentialHint(env,whOrigin), env, [[{text:en?'Accounts':'حساب‌ها',callback_data:'manage_dcs'}]]);
     }
     else if (tag === "aws_cancel") {
       await clearState(userId, env);
@@ -5497,13 +5524,13 @@ async function processUpdateInner(update, baseEnv, execCtx, whOrigin) {
       let providers = await getProviders(userId, env);
       const target = providers.find(p => p.id === id);
       if (!target) return editTelegramMessage(chatId, messageId, (en ? "❌ Account not found." : "❌ دیتاسنتر یافت نشد."), env, [[{ text: (en ? "🔙 Back" : "🔙 بازگشت"), callback_data: "manage_dcs" }]]);
-      providers = providers.filter(p => p.id !== id);
+      providers.splice(providers.indexOf(target), 1);
       if (!(await saveProviders(userId, providers, env))) return editTelegramMessage(chatId, messageId, (en ? "❌ Could not save to KV. Removal failed." : "❌ ذخیره‌سازی KV ناموفق بود؛ حذف انجام نشد."), env, [[{ text: (en ? "🔙 Back" : "🔙 بازگشت"), callback_data: "manage_dcs" }]]);
       await purgeDatacenterControlPlane(userId, target, providers, env);
       const active = await safeKvGet(`active_provider_${userId}`, env);
       if (active === id) {
         const okActive = providers.length ? await safeKvPut(`active_provider_${userId}`, providers[0].id, env) : await safeKvDelete(`active_provider_${userId}`, env);
-        if (!okActive) return editTelegramMessage(chatId, messageId, (en ? "❌ Could not save to KV. The account list was not updated." : "❌ ذخیره‌سازی KV ناموفق بود؛ دیتاسنتر حذف شد ولی دیتاسنتر فعال به‌روز نشد. از «🌐 مدیریت دیتاسنترها» بررسی کنید."), env, [[{ text: (en ? "🔙 Back" : "🔙 بازگشت"), callback_data: "manage_dcs" }]]);
+        if (!okActive) return editTelegramMessage(chatId, messageId, (en ? "Account disconnected. Select the active account again in Accounts." : "❌ ذخیره‌سازی KV ناموفق بود؛ دیتاسنتر حذف شد ولی دیتاسنتر فعال به‌روز نشد. از «🌐 مدیریت دیتاسنترها» بررسی کنید."), env, [[{ text: (en ? "🔙 Back" : "🔙 بازگشت"), callback_data: "manage_dcs" }]]);
       }
       await safeKvDelete(awsHealthKey(id), env);
       await safeKvDelete('account_scope_' + await sha256Hex(String(target.token || target.id)), env);

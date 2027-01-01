@@ -220,7 +220,7 @@ test('check records are stored per datacenter and rotation refreshes them',async
  assert.equal(loaded.s,'auth');assert.equal(loaded.k,keyId);
  assert.equal(await h.loadAwsHealth('dc_other',e),null);
  assert.equal(await e.KV.get(h.awsHealthKey(p.id)),JSON.stringify(failed));
- mockNetwork(()=>xml(describeXml));
+  mockNetwork(url=>xml(url.includes('://sts.')?'<GetCallerIdentityResponse xmlns="https://sts.amazonaws.com/doc/2011-06-15/"><GetCallerIdentityResult><Arn>arn:aws:iam::123456789012:user/fixture</Arn><UserId>fixture</UserId><Account>123456789012</Account></GetCallerIdentityResult></GetCallerIdentityResponse>':describeXml));
  const rot=await h.rotateAwsProviderKeys('123',p.id,keyId2,'bPxRfiCYNEWSECRET/K7MDENG+EXAMPLEKEYSECOND','eu-central-1',e);
  assert.equal(rot.ok,true);
  const fresh=await h.loadAwsHealth(p.id,e);

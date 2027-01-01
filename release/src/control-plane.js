@@ -881,7 +881,12 @@ export class ControlPlane {
       if (b.op === 'action-rejection') {
         // A failed response can still have a lease or an unresolved warning.
         // Inspect the exact receipt and all blockers together before certifying it.
-        if (await tx.get(leaseKey) || await tx.get(effectKey)) return { ok: true, safeToRetry: false };
+        // A different request may still be validating the resource. A fresh
+      // attempt must acquire its own lease, even after a definitive refusal.
+      const lease = await tx.get(leaseKey);
+      const otherPreflight = b.operationState === 'not-started' && lease?.until > now &&
+        lease.operationId && lease.operationId !== b.operationId && !lease.dispatched && !lease.needsReview;
+      if ((lease && !otherPreflight) || await tx.get(effectKey)) return { ok: true, safeToRetry: false };
         const rec = await tx.get('operation:' + b.operationId);
         const definitive = b.operationState === 'not-started'
           ? !rec && !await tx.get('idem:action:' + b.operationId)
@@ -964,25 +969,74 @@ export class ControlPlane {
       if (b.op === 'unclaim') {
         // Nothing ran (lock busy or unavailable): the key is free to retry.
         const key = 'idem:' + b.key, old = await tx.get(key);
-        if (old && old.state === 'claimed') await tx.delete(key);
+        if (!old || old.state !== 'claimed') return {ok:false,reason:'not-claimed'};
+      await tx.delete(key);
         return { ok: true };
       }
-      if (b.op === 'deny') { await tx.put('deny:' + b.id, { until: Number(b.until) }); return { ok: true }; }
-      if (b.op === 'denycheck') { const d = await tx.get('deny:' + b.id); return { ok: true, denied: !!d && d.until > now }; }
+      if (b.op === 'deny') {
+      await tx.put('deny:' + b.id, { until: Number(b.until) });
+      const key='sessions:'+b.userId;
+      const sessions=await tx.get(key);
+      if(sessions)await tx.put(key,sessions.filter(s=>s.id!==b.id && s.exp>now));
+      return { ok: true };
+    }
+      // Serialize account-list writers across Telegram and panel isolates. Only digests enter storage.
+    if(b.op==='providers-claim'||b.op==='providers-release'){
+      const key='provider-write:'+b.userId;
+      const head=await tx.get(key);
+      if(b.op==='providers-release'){
+        if(!head?.claim||head.claim!==b.claim)return {ok:false};
+        await tx.put(key,{revision:b.saved?head.next:head.revision});
+        return {ok:true};
+      }
+      if(head?.claim && head.until>now)return {ok:false,reason:'busy'};
+      if(head && head.revision!==b.expected && head.next!==b.expected)return {ok:false,reason:'stale'};
+      await tx.put(key,{revision:b.expected,next:b.next,claim:b.claim,until:now+120000});
+      return {ok:true};
+    }
+    if(['session-register','sessions-list','sessions-revoke','denycheck'].includes(b.op)){
+      const key='sessions:'+b.userId;
+      let sessions=((await tx.get(key))||[]).filter(s=>s.exp>now);
+      if(b.op==='denycheck'){
+        const d=await tx.get('deny:'+b.id);
+        return {ok:true,denied:!!d&&d.until>now||!sessions.some(s=>s.id===b.id)};
+      }
+      if(b.op==='session-register'){
+        sessions=[{id:b.id,created:now,exp:b.exp},...sessions].slice(0,32);
+      }
+      if(b.op==='sessions-revoke'){
+        sessions=sessions.filter(s=>b.keep===s.id);
+      }
+      if(b.op!=='sessions-list')await tx.put(key,sessions);
+      return {ok:true,sessions:sessions.map(s=>({created:s.created,expires:s.exp,current:s.id===b.keep}))};
+    }
+
       if (b.op === 'pwdput') {
         const key = 'pwd:' + b.h;
         const old = await tx.get(key);
         if (old && old.exp > now) return { ok: false, reason: 'password-already-active' };
-        await tx.put(key, { h: b.h, u: b.u, exp: b.exp, at: now });
+        const latest='pwd-current:'+b.u;
+    const previous=await tx.get(latest);
+    if(previous)await tx.delete('pwd:'+previous);
+    await tx.put(latest,b.h);
+    await tx.put(key, { h: b.h, u: b.u, exp: b.exp, at: now });
         return { ok: true };
       }
       if (b.op === 'pwdverify') {
         const key = 'pwd:' + b.h, p = await tx.get(key);
         if (!p || p.exp <= now) return { ok: false, reason: 'invalid' };
         await tx.delete(key);
-        return { ok: true, u: p.u };
+        if(await tx.get('pwd-current:'+p.u)!==b.h)return {ok:false,reason:'superseded'};
+    await tx.delete('pwd-current:'+p.u);
+    return { ok: true, u: p.u, message:p.message };
       }
-      if (b.op === 'pwdpeek') return { ok: true, pwd: null };
+      if (b.op === 'pwdmessage') {
+      const key='pwd:'+b.h, code=await tx.get(key);
+      if(!code||code.u!==b.userId||code.exp<=now)return {ok:false};
+      await tx.put(key,{...code,message:b.message});
+      return {ok:true};
+    }
+    if (b.op === 'pwdpeek') return { ok: true, pwd: null };
       if (b.op === 'pwddel') { if (b.h) await tx.delete('pwd:' + b.h); return { ok: true }; }
       if (b.op === 'lbput') { await tx.put('lb:' + b.key, { v: b.value, exp: b.exp }); return { ok: true }; }
       if (b.op === 'lbget' || b.op === 'lbconsume') {
@@ -1220,7 +1274,7 @@ export class ControlPlane {
         const key = 'throttle:' + b.key;
         const old = await tx.get(key);
         const t = old && old.until > now ? old : {n:0,until:now+300000};
-        const limit = Math.max(1,Math.min(100,Number(b.limit)||15));
+        const limit = Math.max(1,Math.min(180,Number(b.limit)||15));
         if (t.n >= limit) return {ok:false,reason:'rate-limit',retryAfterSeconds:Math.max(1,Math.ceil((t.until-now)/1000))};
         await tx.put(key,{...t,n:t.n+1});
         return {ok:true,retryAfterSeconds:Math.max(1,Math.ceil((t.until-now)/1000))};

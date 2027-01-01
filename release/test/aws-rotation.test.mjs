@@ -100,7 +100,9 @@ test('rotation preserves a credential change discovered after the account probes
  const keyId3='AKIAIOSFODNN7EXAMPL3';
  mockNetwork(async url=>{
   if(url.includes('://ec2.')){
-   await h.saveProviders('123',[awsProvider({awsKeyId:keyId3,awsSecretPlain:secret}),linode],e);
+      const latest=await h.getProviders('123',e);
+      latest[0]=awsProvider({awsKeyId:keyId3,awsSecretPlain:secret});
+      assert.ok(await h.saveProviders('123',latest,e));
    return new Response(describeXml);
   }
   return new Response(stsXml());
@@ -179,18 +181,18 @@ test('rotation validates the key shapes before any network call',async()=>{
  assert.equal(calls.length,0);
 });
 
-test('rotation repairs a datacenter whose stored keys no longer decrypt',async()=>{
+test('rotation keeps unreadable keys when continuity cannot be proved',async()=>{
  const e=environment();
  await e.KV.put('providers_123',JSON.stringify([{id:'dc_aws1',type:'aws',name:'AWS 1',region:'eu-central-1',regions:['eu-central-1'],awsKeyId:keyId,awsSecret:'enc:broken-ciphertext'}]));
  const [broken]=await h.getProviders('123',e);
  assert.equal(broken.awsCredError,true);
  okNetwork();
  const out=await h.rotateAwsProviderKeys('123','dc_aws1',keyId2,secret2,'eu-central-1',e);
- assert.equal(out.ok,true);
- assert.equal(out.accountVerified,false,'repair does not claim proof of continuity');
- const [fixed]=await h.getProviders('123',e);
- assert.equal(fixed.awsCredError,false);
- assert.deepEqual(h.awsKeys(e,fixed),{id:keyId2,secret:secret2,session:''});
+  assert.equal(out.error,true);
+  assert.equal(out.accountUnconfirmed,true);
+  const [unchanged]=await h.getProviders('123',e);
+  assert.equal(unchanged.awsCredError,true);
+  assert.equal(unchanged.awsKeyId,keyId);
 });
 test('rotation fails closed when encryption is unavailable',async()=>{
  const e=await seed({awsKeyId:keyId,awsSecretPlain:secret});
@@ -198,7 +200,7 @@ test('rotation fails closed when encryption is unavailable',async()=>{
  delete e.ENCRYPTION_KEY;
  okNetwork();
  const out=await h.rotateAwsProviderKeys('123','dc_aws1',keyId2,secret2,'eu-central-1',e);
- assert.equal(out.error,true);assert.equal(out.saveFailed,true);
+  assert.equal(out.error,true);assert.equal(out.accountUnconfirmed,true);
  assert.equal(await e.KV.get('providers_123'),before);
 });
 
@@ -225,7 +227,7 @@ test('credential failures expose a one-tap rotation button for that datacenter',
 });
 test('web API still hides keys after rotation',async()=>{
  const e=await seed({awsKeyId:keyId,awsSecretPlain:secret,regions:['eu-central-1']});
- mockNetwork((url,opts={})=>new URLSearchParams(opts.body||'').get('Action')==='DescribeInstances'?new Response(describeXml,{status:200}):Response.json({}));
+  okNetwork();
  assert.equal((await h.rotateAwsProviderKeys('123','dc_aws1',keyId2,secret2,'eu-central-1',e)).ok,true);
  const body=await (await worker.fetch(request('/api/servers',null,'admin'),e,context)).text();
  assert.ok(!body.includes(secret2)&&!body.includes(keyId2)&&!body.includes('session-token-old'));

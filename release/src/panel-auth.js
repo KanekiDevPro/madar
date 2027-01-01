@@ -19,7 +19,7 @@ export async function verifyPanelPrincipal(request,env,openSession,adminIds){
   if(!candidate||candidate.length>2048)return null;
   if(candidate.startsWith('sess_')){
     const session=await openSession(candidate,env);
-    return session?Object.freeze({userId:session.userId,role:'admin',kind:'session',expiresAt:session.expiresAt}):null;
+    return session?Object.freeze({userId:session.userId,role:'admin',kind:'session',sessionId:session.sessionId,expiresAt:session.expiresAt}):null;
   }
   const userId=adminIds(env)[0];
   if(!userId)return null;
@@ -36,8 +36,8 @@ const SESSION_TTL=3600;
 
 export function panelSessions(getAdminIds,controlCall){
 async function mintSession(userId, env) {
-  // Signed session: new MACs use 128 bits; legacy 64-bit tags remain valid
-  // until their existing expiry. Every request checks durable revocation once.
+  // Pre-registry sessions require a fresh Telegram login.
+  // Expiry, membership and revocation are checked on every request.
   try {
     const key = await getHmacKey(env);
     if (!key) return null;
@@ -45,7 +45,9 @@ async function mintSession(userId, env) {
     const exp = Date.now() + SESSION_TTL * 1000;
     const payload = b64urlEncode(JSON.stringify({ u: String(userId), e: exp }));
     const mac = (await hmacHex(key, sessionMacInput(id, payload))).slice(0, 32);
-    return { token: `sess_${id}.${payload}.${mac}`, exp };
+    const registered=await controlCall(env,userId,'auth',{op:'session-register',id,exp});
+  if(!registered.ok)return null;
+  return { token: `sess_${id}.${payload}.${mac}`, exp };
   } catch (e) { console.error('mintSession failed:', e.message); return null; }
 }
 async function openSession(candidate, env) {
@@ -63,10 +65,10 @@ async function openSession(candidate, env) {
       if (!(Number(o.e) > Date.now())) return null;
       if (!getAdminIds(env).includes(String(o.u))) return null;
       try {
-        const r = await controlCall(env, 'sessions', 'auth', { op: 'denycheck', id: m[1] });
+        const r = await controlCall(env, String(o.u), 'auth', { op: 'denycheck', id: m[1] });
         if (!r || r.ok !== true || r.denied !== false) return null;
       } catch { return null; }
-      return { userId: String(o.u), expiresAt: Number(o.e) };
+      return { userId: String(o.u), sessionId:m[1], expiresAt: Number(o.e) };
     }
     if (!/^sess_[A-Za-z0-9\-_]{22}$/.test(String(candidate || ''))) return null;
     // Legacy KV sessions are intentionally revoked on migration to atomic auth.

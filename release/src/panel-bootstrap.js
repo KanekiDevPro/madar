@@ -86,7 +86,7 @@ async function openLiveBootstrap(token, seal, aud, env, opts) {
   } catch { return why('error'); }
 }
 async function bootThrottleReset(ip, env) {
-  return controlCall(env,'connect','auth',{op:'throttle',key:await sha256Hex(ip),mode:'reset'});
+  return controlCall(env,'connect','auth',{op:'throttle',key:await sha256Hex('bootstrap:'+ip),mode:'reset'});
 }
 // ---------- Bootstrap message lifecycle (Phase 7.1) ----------
 // The bootstrap record is authoritative for chat/message: neither value ever
@@ -115,16 +115,17 @@ const LIVEBOOT_CLEAN_MAX_ATTEMPTS = 5;
 const LIVEBOOT_CLEAN_MAX_KEYS = 100;  // bound per scheduled pass
 function livebootCleanKey(token) { return `liveboot_clean_${token}`; }
 function livebootConsumedMacInput(token, o) {
-  return `liveboot-consumed|${token}|${o.u}|${o.chat ?? ''}|${o.msg ?? ''}|${o.exp}`;
+  const base = `liveboot-consumed|${token}|${o.u}|${o.chat ?? ''}|${o.msg ?? ''}|${o.exp}`;
+  return o.after ? base+'|'+o.after : base;
 }
-async function writeLiveBootCleanMarker(token, opened, env) {
+async function writeLiveBootCleanMarker(token, opened, env, after=0) {
   // Consumed-token retry marker (NOT a second registry: no auth value, no
   // wire format, only the cleanup pass reads it).
   try {
     if (!Number.isFinite(Number(opened.chat)) || !Number.isFinite(Number(opened.msg))) return false;
     const hkey = await getHmacKey(env);
     if (!hkey) return false;
-    const rec = { u: String(opened.userId), purpose: 'live_bootstrap_consumed', chat: Number(opened.chat), msg: Number(opened.msg), attempts: 1, exp: Date.now() + LIVEBOOT_CLEAN_TTL * 1000 };
+    const rec = { u: String(opened.userId), purpose: 'live_bootstrap_consumed', chat: Number(opened.chat), msg: Number(opened.msg), after, attempts: 1, exp: Date.now() + LIVEBOOT_CLEAN_TTL * 1000 };
     const mac = await hmacHex(hkey, livebootConsumedMacInput(token, rec));
     rec.mac = mac.slice(0, 32);
     return safeKvPut(livebootCleanKey(token), JSON.stringify(rec), env, LIVEBOOT_CLEAN_TTL);
@@ -147,7 +148,7 @@ async function verifyLiveBootCleanMarker(name, env) {
     if (!hkey) return null;
     const mac = await hmacHex(hkey, livebootConsumedMacInput(token, o));
     if (!safeEqualStr(mac.slice(0, 32), String(o.mac || ''))) return null;
-    return { userId: String(o.u), token, chat: Number(o.chat), msg: Number(o.msg), attempts: Number(o.attempts) };
+    return { userId: String(o.u), token, after:Number(o.after)||0, chat: Number(o.chat), msg: Number(o.msg), attempts: Number(o.attempts) };
   } catch { return null; }
 }
 async function cleanOneLiveBoot(name, env) {
@@ -156,7 +157,7 @@ async function cleanOneLiveBoot(name, env) {
   try {
     if (String(name).startsWith('liveboot_clean_')) {
       const m = await verifyLiveBootCleanMarker(name, env);
-      if (!m) return; // tampered or malformed → ignore, never act
+      if (!m || m.after>Date.now()) return; // tampered or malformed → ignore, never act
       if (m.attempts >= LIVEBOOT_CLEAN_MAX_ATTEMPTS) { await safeKvDelete(name, env); return; }
       const res = await attemptBootDelete(m.chat, m.msg, env);
       if (res === 'retryable') {

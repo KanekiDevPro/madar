@@ -63,6 +63,12 @@ try{
   for(const [i,scope] of scopes.entries()){
     assert.equal((await call(scope,{op:'backup'})).digest,snapshots[i].digest);
     assert.equal((await call(scope,{op:'legalholdget'})).hold.reason,scope);
+    // Restoring a backup must not resurrect signed sessions. Verify that
+    // the denial expiry itself still works once a live session is registered.
+    for(const id of ['expired','revoked']){
+      assert.equal((await call(scope,{op:'denycheck',id})).denied,true);
+      assert.equal((await call(scope,{op:'session-register',id,exp:Date.now()+60000})).ok,true);
+    }
     assert.equal((await call(scope,{op:'denycheck',id:'expired'})).denied,false);
     assert.equal((await call(scope,{op:'denycheck',id:'revoked'})).denied,true);
     const rec=(await call(scope,{op:'operation',id:'same-id'})).operation;
