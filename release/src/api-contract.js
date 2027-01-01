@@ -19,12 +19,14 @@ export const API_METHODS = Object.freeze({
   '/api/backup': 'GET', '/api/backup/restore': 'POST', '/api/backup/status': 'GET', '/api/backup/retention/preview': 'GET', '/api/backup/legalhold': 'POST',
   '/api/aws/scope-migration': 'POST',
   '/api/workspace': 'GET', '/api/workspace/save': 'POST',
+  '/api/connections':'GET', '/api/connections/update':'POST',
   '/api/operator-access': 'GET', '/api/operator-access/update': 'POST',
   '/api/account-reports': 'GET', '/api/account-reports/settings': 'POST',
 });
 const fields = {
   '/api/account-reports/settings': { providerId: 64, frequency: 10, routine: true },
   '/api/workspace/save': { publicKey: 1024, metadata: 4500, revision: 36, action: 20, providerId: 64, serverId: 64, name: 40, id: 36, region: 128, size: 128, image: 128 },
+  '/api/connections/update': { action: 20, type: 10, providerId: 64, keyId: 40, secret: 128, region: 40, token: 512, revision: 64 },
   '/api/operator-access/update': { reason: 200, action: 10, providerId: 64, target: 16, role: 10, id: 36 },
   '/api/server-traffic': { ticket: 8000 },
   '/api/bootstrap': { password: 64, bootstrap: 2048 }, '/api/revoke': {},

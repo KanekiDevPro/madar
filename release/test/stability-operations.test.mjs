@@ -292,3 +292,58 @@ test('action preflight cannot certify a new submission when the same key was alr
  assert.equal(resp.status,400);
  assert.notEqual(data.safeToRetry,true);
 });
+
+test('create lock rejection is safe only if the idempotency claim was actually released',async()=>{
+  for(const failRelease of [false,true]){
+    const e=environment();await seed(e);
+    const original=e.CONTROL_PLANE.get.bind(e.CONTROL_PLANE);
+    const seen=[];
+    e.CONTROL_PLANE.get=id=>{
+      const actor=original(id);
+      return {fetch:async(url,opts)=>{
+        const b=JSON.parse(opts.body);
+        seen.push(b.op);
+        if(b.op==='acquire')return Response.json({ok:false,reason:'busy'});
+        if(b.op==='unclaim'&&failRelease)return Response.json({ok:false});
+        return actor.fetch(url,opts);
+      }};
+    };
+    const key='create-lock-fixture';
+    const result=await worker.fetch(request('/api/create-server',body,'admin',{'Idempotency-Key':key}),e,context);
+    const data=await result.json();
+    assert.equal(result.status,503);
+    assert.equal(data.operationId,key);
+    assert.equal(data.operationState,'not-started');
+    assert.equal(data.safeToRetry,!failRelease);
+    assert.ok(seen.includes('unclaim'));
+    assert.ok(!seen.includes('dispatch'));
+  }
+});
+
+test('a busy action can only be retried after both claim release and independent receipt checks',async()=>{
+  for(const fault of ['none','unclaim','action-rejection','uncertainty','active-lock']){
+    const e=environment();
+    await seed(e);
+    const original=e.CONTROL_PLANE.get.bind(e.CONTROL_PLANE);
+    e.CONTROL_PLANE.get=id=>{
+      const actor=original(id);
+      return {fetch:async(url,opts)=>{
+        const body=JSON.parse(opts.body);
+        if(body.op==='acquire'){
+          if(fault==='active-lock')await actor.fetch(url,opts);
+          return Response.json({ok:false,reason:'busy'});
+        }
+        if(body.op===fault)return Response.json({ok:false});
+        return actor.fetch(url,opts);
+      }};
+    };
+    const calls=mockNetwork(()=>Response.json({id:42,label:'review',status:'running'}));
+    const key='busy-action-'+fault;
+    const response=await worker.fetch(request('/api/action',{providerId:provider.id,serverId:'42',action:'reboot'},'admin',{'Idempotency-Key':key}),e,context);
+    const data=await response.json();
+    assert.equal(response.status,409);
+    assert.equal(data.operationId,key);
+    assert.equal(data.safeToRetry,fault==='none',fault);
+    assert.equal(calls.filter(c=>c.method!=='GET').length,0);
+  }
+});

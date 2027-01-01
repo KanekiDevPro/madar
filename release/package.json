@@ -1,6 +1,6 @@
 {
   "name": "madar",
-  "version": "1.0.1",
+  "version": "1.0.2",
   "private": true,
   "license": "Apache-2.0",
   "type": "module",
@@ -33,6 +33,11 @@
     "package:release": "node scripts/package-release.mjs",
     "verify:package": "node scripts/rebuild-package.mjs",
     "release": "npm run verify:release && npm run package:release"
+  },
+  "overrides": {
+    "miniflare": {
+      "ws": "8.23.4"
+    }
   },
   "devDependencies": {
     "@cloudflare/workers-types": "5.20261217.1",

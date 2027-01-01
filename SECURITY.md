@@ -46,3 +46,15 @@ Never send root passwords or private SSH keys to the bot. The `/password` comman
 ## Verifying the reporting channel
 
 Ask someone outside the maintainer team to send a fictional report after agreeing on a test. Check that a maintainer can receive and reply to it and that the report stays private. Keep the result in the release review. A visible button alone cannot confirm delivery.
+
+## Credentials sent to Telegram before upgrading
+
+1. Privately list affected accounts and servers by alias. Record the date, owner and completion of each action. Keep passwords, tokens and chat exports out of tickets and logs.
+2. Treat any root password previously posted in chat as exposed. From a trusted console, confirm alternate access, replace it and any reused copies, and check login history and authorized keys. Verify that the replacement works before closing the console.
+3. Review provider credentials sent in chat, including failed setup attempts. Provision a replacement with the minimum required permissions, verify account identity in the panel and retire the old credential at the provider. For an unverified AWS identity, stop and recover ownership separately. Preserve existing protections and receipts.
+4. Review forwarded messages, notifications, exports and backups. Remove accessible copies and record any remaining exposure. Deleting a message or upgrading Madar cannot revoke a password or token.
+5. Sign in again through Telegram after upgrading. In Settings check legacy storage, encrypt any remaining plaintext records and review panel sessions. Verify completion independently for every admin.
+
+## پیگیری اطلاعاتی که قبلاً در تلگرام فرستاده‌اید
+
+برای هر سرور یا حساب فقط نام مستعار، مسئول پیگیری و تاریخ انجام کار را ثبت کنید. رمز قبلی root را افشاشده فرض کنید. ابتدا از دسترسی جایگزین مطمئن شوید، سپس رمز و هر نسخهٔ تکراری آن را عوض کنید و سابقهٔ ورود و کلیدهای مجاز را بررسی کنید. کلید یا توکن ارسال‌شده در چت را پس از تأیید هویت حساب و کارکرد جایگزین، نزد ارائه‌دهنده باطل کنید. اگر هویت حساب AWS روشن نیست، ابتدا مالکیت حساب را جداگانه بررسی کنید. پاک‌کردن پیام و نصب نسخهٔ جدید به‌تنهایی اعتبار رمز قبلی را از بین نمی‌برد. نشست‌ها و وضعیت رمزگذاری هر مدیر را هم در تنظیمات پنل بررسی کنید.

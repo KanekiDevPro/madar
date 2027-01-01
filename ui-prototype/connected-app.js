@@ -11,7 +11,7 @@ import {initRulePanel,rulePanel} from './network-review.js';
 import {trafficInsights,billingInsights,serverInsights,metadataForm,sshFingerprint} from './server-insights.js';
 import {imageSelectionError} from '../release/src/catalog-images.js';
 import {savedFleetFilters} from '../release/src/panel-view.js';
-import {createApiClient,ApiError,knownNumber,normalizeServer,normalizePanelPrefs,panelPrefsUpdatedAt,doCoverageAlert,doCoverageBasis,DO_COVERAGE_THRESHOLD,buildServersCsv} from './api-client.js';
+import {createApiClient,ApiError,matchesReceipt,knownNumber,normalizeServer,normalizePanelPrefs,panelPrefsUpdatedAt,doCoverageAlert,doCoverageBasis,DO_COVERAGE_THRESHOLD,buildServersCsv} from './api-client.js';
 import ICONS from './connected-dist/design-icons.js';
 import {isValidProvisionPassword} from '../release/src/password-policy.js';
 import {operatorCenter,protectionBadge,templateList} from './workspace-panels.js';
@@ -37,8 +37,8 @@ let composingFleetSearch=null;
 const brands={do:{name:'DigitalOcean',mark:'D'},aws:{name:'Amazon Web Services',mark:'aws'},linode:{name:'Linode / Akamai',mark:'L'}};
 const navItems=[['overview','نمای کلی','grid'],['servers','سرورها','server'],['traffic','ترافیک و شبکه','chart'],['billing','هزینه و اعتبار','wallet'],['operations','تاریخچهٔ عملیات','clock'],['alerts','مرکز هشدارها','bell'],['backups','پشتیبان‌گیری','shield'],['settings','تنظیمات','settings']];
 const subtitles={overview:'وضعیت سرورها، مصرف و موارد نیازمند بررسی.',servers:'جستجو، انتخاب و مدیریت سرورهای متصل.',traffic:'برآورد مصرف سرورها و سهمیهٔ جداگانهٔ هر حساب.',billing:'مصرف دوره، مانده و اعتبار گزارش‌شدهٔ هر حساب.',operations:'پیگیری نتیجه و شواهد درخواست‌های ثبت‌شده.',alerts:'هشدارهای فعال، پوشش داده و موارد نیازمند بررسی.',backups:'سلامت نسخه‌های زمان‌بندی‌شدهٔ کنترل‌پلن.',settings:'اتصال‌های ابری، نمایش پنل و تنظیمات این نشست.'};
-/** @type {{page:string,query:string,filter:string,view:string,density:string,dark:boolean,servers:any[],providers:any[],warnings:any[],partial:any[],intakes:any[],operationsBusy:boolean,inventoryAt:number|null,backups:{rpoMs:number,coverage:string,scopes:any[]}|null,backupBusy:boolean,billing:any,audit:any[],receipts:any[],snaps:Record<string,any>,errors:Record<string,string>,loaded:Set<string>,busy:boolean,session:number,periodLimit:string,selected:string,tab:string,pending:any,catalog:any,catalogProvider:string,catalogLoading:boolean,blocked:Set<string>,createBlocked:Set<string>,expiresAt:number|null,mutating:boolean,authBusy:boolean,lastError:any|null,prefsStatus:string,prefsSaving:boolean,prefsRevision:number,prefsUpdatedAt:string|null,views:any[],selectedKeys:Set<string>}} */
-const state={page:'overview',query:'',filter:'all',view:defaultServerView,density:'comfortable',dark:false,servers:[],providers:[],warnings:[],partial:[],intakes:[],operationsBusy:false,inventoryAt:null,backups:null,backupBusy:false,billing:null,audit:[],receipts:[],snaps:{},errors:{},loaded:new Set(),busy:false,session:0,periodLimit:'',selected:'',tab:'info',pending:null,catalog:null,catalogProvider:'',catalogLoading:false,blocked:new Set(),createBlocked:new Set(),expiresAt:null,mutating:false,authBusy:false,lastError:null,prefsStatus:'idle',prefsSaving:false,prefsRevision:0,prefsUpdatedAt:null,views:[],selectedKeys:new Set()};
+/** @type {{page:string,query:string,filter:string,view:string,density:string,dark:boolean,servers:any[],providers:any[],warnings:any[],partial:any[],intakes:any[],operationsBusy:boolean,inventoryAt:number|null,backups:{rpoMs:number,coverage:string,scopes:any[]}|null,backupBusy:boolean,billing:any,audit:any[],receipts:any[],snaps:Record<string,any>,errors:Record<string,string>,loaded:Set<string>,busy:boolean,session:number,periodLimit:string,selected:string,tab:string,pending:any,catalog:any,catalogProvider:string,catalogLoading:boolean,blocked:Map<string,string>,createBlocked:Map<string,string>,expiresAt:number|null,mutating:boolean,authBusy:boolean,lastError:any|null,prefsStatus:string,prefsSaving:boolean,prefsRevision:number,prefsUpdatedAt:string|null,views:any[],selectedKeys:Set<string>}} */
+const state={page:'overview',query:'',filter:'all',view:defaultServerView,density:'comfortable',dark:false,servers:[],providers:[],warnings:[],partial:[],intakes:[],operationsBusy:false,inventoryAt:null,backups:null,backupBusy:false,billing:null,audit:[],receipts:[],snaps:{},errors:{},loaded:new Set(),busy:false,session:0,periodLimit:'',selected:'',tab:'info',pending:null,catalog:null,catalogProvider:'',catalogLoading:false,blocked:new Map(),createBlocked:new Map(),expiresAt:null,mutating:false,authBusy:false,lastError:null,prefsStatus:'idle',prefsSaving:false,prefsRevision:0,prefsUpdatedAt:null,views:[],selectedKeys:new Set()};
 const fixture=document.documentElement.dataset.fixture==='true';
 const client=createApiClient({origin:location.origin,onUnauthorized:()=>expire()});
 let toastTimer,expiryTimer;
@@ -177,6 +177,7 @@ async function copyServerLink() {
 }
 /** @param {string} message */function toast(message){el('toast').textContent=message;el('toast').hidden=false;clearTimeout(toastTimer);toastTimer=setTimeout(()=>el('toast').hidden=true,6000);}
 function clearPrivate(){
+  accountDialog?.close();
   clearTimeout(toastTimer);el('toast').hidden=true;el('toast').textContent='';
   state.prefsRevision=0;state.catalogLoading=false;
   Object.assign(accountReports,{accounts:[],selected:'',group:'daily',loaded:false,loading:false,error:false});
@@ -332,6 +333,104 @@ function shortcutsPanel(){
   }).join('');
   return `<section class="panel settings-panel" data-shortcuts style="grid-column:1/-1"><h2>میانبرهای صفحه‌کلید</h2><p class="help-text">میانبرهای اصلی بیرون از فیلدهای ورودی و پنجره‌های باز کار می‌کنند. میانبر ساخت سرور برای مدیر و میانبر اعمال نما برای ردیف انتخاب‌شده در پنجرهٔ مدیریت نماهاست.</p><div class="shortcut-grid">${rows}</div></section>`;
 }
+/** @type {HTMLDialogElement|null} */
+let accountDialog=null;
+async function openAccountSecurity(){
+  if(!client.telegramSession||!canMutate()||accountDialog)return;
+  const stamp=state.session;
+  const t=(fa,en)=>document.documentElement.lang==='en'?en:fa;
+  const modal=document.createElement('dialog');
+  accountDialog=modal;
+  modal.className='panel settings-panel';
+  modal.setAttribute('aria-labelledby','account-heading');
+  modal.style.maxWidth='min(32rem, 94vw)';
+  const valid=()=>modal.open&&stamp===state.session&&client.telegramSession;
+  modal.addEventListener('close',()=>{
+    modal.replaceChildren();
+    modal.remove();
+    if(accountDialog===modal)accountDialog=null;
+  },{once:true});
+  modal.innerHTML='<h2 id="account-heading">'+t('حساب‌ها و نشست‌ها','Accounts and sessions')+'</h2>'+
+    '<button type="button" class="btn" id="security-close">'+t('بستن','Close')+'</button><div id="security-body"></div><p role="status"></p>';
+  document.body.append(modal);
+  const area=modal.querySelector('#security-body');
+  const note=modal.querySelector('[role=status]');
+  modal.querySelector('#security-close').addEventListener('click',()=>modal.close());
+  modal.showModal();
+  let revision='',busy=false;
+  async function loadAccounts(){
+    note.textContent=t('در حال دریافت…','Loading…');
+    try{
+      const result=await client.request('/api/connections');
+      if(!valid())return;
+      revision=result.revision;
+      const options=result.accounts.map(a=>'<option value="'+esc(a.id)+'">'+esc(a.name)+' · '+esc(a.type)+'</option>').join('');
+      area.innerHTML='<p>'+t('نشست‌های فعال','Active sessions')+' ('+result.sessions.length+')</p>'+
+        result.sessions.map(s=>'<div class="setting-row"><span>'+(s.current?t('این دستگاه','This device'):t('ورود','Signed in'))+'</span><bdi dir="ltr">'+esc(new Date(s.created).toISOString().slice(0,16).replace('T',' '))+' UTC</bdi></div>').join('')+
+        '<div class="row settings-actions"><button class="btn" value="others">'+t('خروج سایر نشست‌ها','Sign out other sessions')+'</button><button class="btn" value="all">'+t('خروج از همه','Sign out everywhere')+'</button></div>'+
+        (result.legacy?'<p>'+t('حساب دارای اطلاعات رمزگذاری‌نشده','Accounts with plaintext credentials')+' · '+result.legacy+'</p><button class="btn" value="encrypt">'+t('رمزگذاری اطلاعات قدیمی','Encrypt stored credentials')+'</button>':'')+
+        '<form autocomplete="off"><label>'+t('حساب','Account')+'<select class="field" name="target"><option value="">'+t('افزودن حساب','Add account')+'</option>'+options+'</select></label>'+
+        '<label>'+t('ارائه‌دهنده','Provider')+'<select class="field" name="type"><option value="do">DigitalOcean</option><option value="linode">Linode</option><option value="aws">AWS</option></select></label>'+
+        '<div id="credential-fields"></div><p class="help-text">'+t('برای تعویض کلید، حساب قبلی را انتخاب کنید. حساب تازه را در ربات فعال کنید.','Select an existing account to replace its key. Activate new accounts in the bot.')+'</p>'+
+        '<button class="btn primary">'+t('بررسی و ذخیره','Verify and save')+'</button></form>';
+      const form=area.querySelector('form');
+      const fields=area.querySelector('#credential-fields');
+      const provider=/** @type {HTMLSelectElement} */(form.querySelector('select[name=type]'));
+      const target=/** @type {HTMLSelectElement} */(form.querySelector('select[name=target]'));
+      const password=(name,label)=>'<label>'+label+'<input dir="ltr" type="password" required autocomplete="off" autocapitalize="none" spellcheck="false" class="field" name="'+name+'"></label>';
+      function choose(){
+        const account=result.accounts.find(a=>a.id===target.value);
+        provider.disabled=!!account;
+        if(account)provider.value=account.type;
+        fields.innerHTML=provider.value==='aws'?
+          '<label>'+t('منطقه','Region')+'<select class="field" name="region" dir="ltr">'+result.regions.map(r=>'<option '+(r===account?.region?'selected':'')+'>'+esc(r)+'</option>').join('')+'</select></label>'+
+          password('keyId','Access Key ID')+password('secret','Secret Access Key'):password('token','API token');
+      }
+      choose();
+      target.onchange=provider.onchange=choose;
+      form.onsubmit=e=>{
+        e.preventDefault();
+        if(!valid()||busy)return;
+        const body=Object.fromEntries(new FormData(form));
+        body.type=provider.value;
+        if(target.value)body.providerId=target.value;
+        delete body.target;
+        const action=target.value?'rotate':'add';
+        form.reset();
+        fields.replaceChildren();
+        void submit(action,body);
+      };
+      note.textContent='';
+    }catch{if(valid())note.textContent=t('اطلاعات دریافت نشد. پنجره را ببندید و دوباره تلاش کنید.','Could not load accounts. Close and try again.');}
+  }
+  async function submit(action,values={}){
+    if(!valid()||busy||!canMutate())return;
+    busy=true;
+    area.replaceChildren();
+    note.textContent=t('در حال بررسی…','Verifying…');
+    try{
+      await client.request('/api/connections/update',{method:'POST',body:{...values,action,revision}});
+      if(!valid())return;
+      if(action==='all'){modal.close();client.reset();expire();return;}
+      await loadAccounts();
+      if(valid())toast(t('تغییر ثبت شد.','Saved.'));
+    }catch(err){
+      if(!valid())return;
+      await loadAccounts();
+      if(valid())note.textContent=err instanceof ApiError&&err.status===409?
+        t('فهرست را قبل از تلاش دوباره بررسی کنید.','Review the updated list before retrying.'):
+        t('تغییر تأیید نشد. اعتبار کلید و هویت حساب را بررسی کنید.','Could not confirm the change. Check credentials and account identity.');
+    }finally{busy=false;}
+  }
+  area.addEventListener('click',event=>{
+    if(!(event.target instanceof HTMLButtonElement))return;
+    const action=event.target.value;
+    if(!['others','all','encrypt'].includes(action))return;
+    if(confirm(event.target.textContent+'?'))void submit(action);
+  });
+  await loadAccounts();
+}
+
 function settingsPage() {
   return `<div class="settings-grid"><section class="panel settings-panel"><h2>نمایش</h2>
     <div class="setting-row"><span>تم تیره</span><input type="checkbox" class="toggle" data-setting="theme" aria-label="تم تیره" ${state.dark?'checked':''}></div>
@@ -343,7 +442,7 @@ function settingsPage() {
     <strong>${client.role==='admin'?'مدیر':'فقط‌خواندنی'}</strong></div>
     <p class="help-text">با بارگذاری دوبارهٔ صفحه، ورود مجدد لازم است.</p>
     <div class="row settings-actions"><button class="btn" data-action="logout">خروج و ابطال نشست</button>
-      <button class="btn small" data-action="diag">تشخیص پیکربندی</button></div>${installPanel()}</section>${connectionsPanel()}${client.role==='admin'?
+      <button class="btn small" data-action="diag">تشخیص پیکربندی</button></div>${client.telegramSession?'<button class="btn" data-action="account-security">'+(document.documentElement.lang==='en'?'Accounts and sessions':'حساب‌ها و نشست‌ها')+'</button>':''}${installPanel()}</section>${connectionsPanel()}${client.role==='admin'?
         operatorCenter(operatorAccess,state.providers,state.servers,esc)+templateList(workspace.templates,esc)+keyPanel()+rulePanel()+reportSettings(accountReports,esc):''}<details class="panel settings-panel terms">
           <summary>راهنمای اصطلاحات پنل</summary>
           <dl><dt>رسید عملیات</dt><dd>پذیرش درخواست به معنی پایان موفق آن نیست.</dd>
@@ -922,12 +1021,23 @@ function detailActionButtons(server, actions) {
 state.pending={key:s.key,verb};const extra=verb==='restore'?`<p class="demo-warning">بازیابی نسخهٔ <bdi>${esc(backup)}</bdi> محتوای فعلی دیسک را بازنویسی می‌کند. سرور خودکار روشن نمی‌شود.</p>
 <input type="hidden" name="param" value="${esc(backup)}"><label class="field-label" for="confirm-name">نام دقیق سرور</label>
 <input class="field" id="confirm-name" name="confirmName" required autocomplete="off"><label><input type="checkbox" required name="confirmOverwrite"> بازنویسی دیسک را تأیید می‌کنم</label>`:verb==='destroy'?'<label class="field-label" for="confirm-name">نام دقیق فعلی سرور را وارد کنید</label><input class="field" name="confirmName" id="confirm-name" autocomplete="off" required>':verb==='snapshot'?`${snapshotNotes(s.provider)}<label class="field-label" for="action-param">نام اسنپ‌شات (حروف انگلیسی، اعداد، خط تیره یا زیرخط)</label><input class="field" name="param" id="action-param" dir="ltr" autocomplete="off" maxlength="63" required value="snap-${esc(s.id)}">`:verb==='rename'?`<label class="field-label" for="action-param">نام جدید سرور (${s.provider==='do'?'3 تا 20 کاراکتر: حروف کوچک انگلیسی، عدد و خط تیره':'3 تا 32 کاراکتر: حروف انگلیسی، عدد، نقطه، خط تیره و زیرخط'})</label><input class="field" name="param" id="action-param" dir="ltr" autocomplete="off" maxlength="32" required value="${esc(s.name)}">`:verb==='password_reset'?(s.provider==='linode'?'<label class="field-label" for="action-password">رمز جدید انتخابی root (12 تا 64 کاراکتر، حرف و عدد)</label><input class="field" name="password" id="action-password" type="password" minlength="12" maxlength="64" autocomplete="new-password" required>':'<p class="help-text">در DigitalOcean رمز جدید توسط دیتاسنتر تولید و به ایمیل صاحب حساب ارسال می‌شود.</p>'):verb==='resize'?'<div id="resize-fields"><p class="help-text">در حال دریافت پلن‌های مجاز از catalog حساب…</p></div>':verb==='rebuild'?'<div id="rebuild-fields"><p class="help-text">در حال دریافت سیستم‌عامل‌های مجاز از catalog حساب…</p></div>':'';dialog('confirm-dialog').innerHTML=`<form method="post" id="action-form"><div class="dialog-header"><h2 id="confirm-title">تأیید ${text(auditNames[verb])}</h2><button class="icon-btn" type="button" data-action="close" aria-label="بستن تأیید">${icon('close')}</button></div><div class="dialog-body"><p>حساب: <bdi>${esc(s.providerName)} (${esc(s.providerId)})</bdi></p><p>سرور: <bdi>${esc(s.name)} / ${esc(s.id)}</bdi> · پلن فعلی: <bdi>${esc(s.plan)}</bdi></p><div class="demo-warning">${fixture?'این محیط fixture است؛ سرویس ابری فراخوانی نمی‌شود.':'این اقدام واقعی است و ممکن است هزینه، قطعی یا از دست رفتن داده داشته باشد.'} هیچ retry خودکار یا تغییر خوش‌بینانه انجام نمی‌شود.</div>${extra}<p id="action-error" class="form-error" role="alert"></p></div><div class="dialog-footer"><button class="btn" type="button" data-action="close">انصراف</button><button class="btn primary" type="submit" id="action-submit" ${['resize','rebuild'].includes(verb)?'disabled':''}>تأیید و ارسال یک‌باره</button></div></form>`;dialog('confirm-dialog').showModal();if(verb==='resize'||verb==='rebuild'){const stamp=state.session;try{const data=await client.request('/api/catalog?'+new URLSearchParams({providerId:s.providerId}));if(stamp!==state.session||state.pending?.verb!==verb||state.pending?.key!==s.key||!dialog('confirm-dialog').open)return;const cat=data.catalogs?.[s.provider];if(verb==='resize'){const curArch=s.arch||(s.provider==='aws'&&/^(t4g|m6g|m7g|c6g|c7g|r6g|r7g|r6gd|a1)[.-]?/i.test(String(s.plan||''))?'arm64':'x86_64');const sizes=(Array.isArray(cat?.sizes)?cat.sizes:[]).filter(sz=>sz&&sz.s&&sz.s!==s.plan&&(!Array.isArray(sz.rg)||!sz.rg.length||!s.region||s.region==='—'||sz.rg.includes(s.region))&&(s.provider!=='aws'||!sz.arch||sz.arch===curArch));if(!sizes.length)throw new ApiError('پلن سازگار دیگری در catalog این حساب یافت نشد.');el('resize-fields').innerHTML=`<label class="field-label" for="action-param">پلن مقصد (سازگار با منطقه و معماری)</label><select class="field" name="param" id="action-param" required>${sizes.map(sz=>{const mp=sz.regionPrices?.[s.region]?.monthly??sz.p;return `<option value="${esc(sz.s)}">${esc(sz.n||sz.s)}${mp!=null?' · '+money(mp)+' / ماه':''}</option>`;}).join('')}</select>`;}else{const images=Array.isArray(cat?.images)?cat.images.filter(i=>i&&i.s):[];if(!images.length)throw new ApiError('سیستم‌عامل مجازی در catalog این حساب یافت نشد.');el('rebuild-fields').innerHTML=`<label class="field-label" for="action-param">سیستم‌عامل مقصد (تمام داده‌های فعلی دیسک پاک می‌شود)</label><select class="field" name="param" id="action-param" required>${images.map(i=>`<option value="${esc(i.s)}">${esc(i.n||i.s)}</option>`).join('')}</select>${s.provider==='linode'?'<label class="field-label" for="action-password">رمز جدید انتخابی root (12 تا 64 کاراکتر، حرف و عدد)</label><input class="field" name="password" id="action-password" type="password" minlength="12" maxlength="64" autocomplete="new-password" required>':''}<label class="field-label" for="confirm-name">برای نصب مجدد، نام دقیق فعلی سرور را وارد کنید</label><input class="field" name="confirmName" id="confirm-name" autocomplete="off" required>`;}const btn=el('action-submit');if(btn instanceof HTMLButtonElement)btn.disabled=!canMutate();}catch(error){if(stamp===state.session&&state.pending?.verb===verb&&dialog('confirm-dialog').open){const node=el(verb==='resize'?'resize-fields':'rebuild-fields');node.innerHTML=`<p class="form-error">${esc(error instanceof ApiError?error.message:'دریافت catalog ناموفق')}</p>`;}}}}
-/** @param {HTMLFormElement} form */async function submitAction(form){const pending=state.pending,s=state.servers.find(s=>s.key===pending?.key);if(!pending||!s||!canMutate())return;const reason=serverActionReason(s,pending.verb);if(reason){el('action-error').textContent=reason;return;}const fd=new FormData(form),name=String(fd.get('confirmName')||''),param=String(fd.get('param')||'').trim();let password=String(fd.get('password')||'');if(['destroy','rebuild','restore'].includes(pending.verb)&&name!==s.name){el('action-error').textContent='نام دقیق سرور مطابقت ندارد.';return;}if(pending.verb==='snapshot'&&(!param||param.length>63||!/^[A-Za-z0-9][A-Za-z0-9._-]*$/.test(param))){el('action-error').textContent='نام اسنپ‌شات معتبر نیست (فقط حروف انگلیسی، عدد، نقطه، خط تیره و زیرخط).';return;}if(pending.verb==='resize'&&(!param||param===s.plan)){el('action-error').textContent='پلن مقصد معتبر و متفاوت از پلن فعلی انتخاب کنید.';return;}if(pending.verb==='rebuild'&&!param){el('action-error').textContent='سیستم‌عامل مقصد را انتخاب کنید.';return;}if(pending.verb==='rename'){const normName=s.provider==='do'?param.toLowerCase():param;const validName=s.provider==='do'?/^[a-z0-9]([a-z0-9-]{1,18}[a-z0-9])$/.test(normName):normName.length>=3&&normName.length<=32&&/^[A-Za-z0-9][A-Za-z0-9._-]*$/.test(normName);if(!validName||normName===s.name){el('action-error').textContent='نام جدید معتبر و متفاوت از نام فعلی وارد کنید.';return;}}if((pending.verb==='password_reset'||pending.verb==='rebuild')&&s.provider==='linode'&&!isValidProvisionPassword(password)){el('action-error').textContent='رمز: 12 تا 64 نویسه، حرف و عدد؛ فقط حروف انگلیسی، اعداد و !@#$%^&*._-';return;}const finalParam=pending.verb==='rename'&&s.provider==='do'?param.toLowerCase():param;const stamp=state.session,id=crypto.randomUUID();state.pending=null;state.mutating=true;state.blocked.add(s.key);const body={providerId:s.providerId,serverId:s.id,action:pending.verb,...(['destroy','rebuild','restore'].includes(pending.verb)?{confirmName:name}:{}),...(['snapshot','resize','rebuild','rename','restore'].includes(pending.verb)?{param:finalParam}:{}),...(password?{password}:{})};form.reset();dialog('confirm-dialog').close();const receipt={id,providerId:s.providerId,serverId:s.id,action:pending.verb,param:finalParam||null,status:'dispatching',dispatchedAt:new Date().toISOString()};state.receipts.unshift(receipt);render();renderDetail();try{const data=await client.request('/api/action',{method:'POST',body,key:id});if(stamp!==state.session)return;if(!matchesActionConfirmation(data,id))throw new ApiError('وضعیت این درخواست تأیید نشد. پیش از تکرار، رسید را بررسی کنید.',0,{},true);
-receipt.status=data.operationState;toast(data.operationState==='succeeded'?'تکمیل عملیات تأیید شد.':'درخواست پذیرفته شد؛ تکمیل هنوز تأیید نشده است.');
+/** @param {HTMLFormElement} form */async function submitAction(form){const pending=state.pending,s=state.servers.find(s=>s.key===pending?.key);if(!pending||!s||!canMutate())return;const reason=serverActionReason(s,pending.verb);if(reason){el('action-error').textContent=reason;return;}const fd=new FormData(form),name=String(fd.get('confirmName')||''),param=String(fd.get('param')||'').trim();let password=String(fd.get('password')||'');if(['destroy','rebuild','restore'].includes(pending.verb)&&name!==s.name){el('action-error').textContent='نام دقیق سرور مطابقت ندارد.';return;}if(pending.verb==='snapshot'&&(!param||param.length>63||!/^[A-Za-z0-9][A-Za-z0-9._-]*$/.test(param))){el('action-error').textContent='نام اسنپ‌شات معتبر نیست (فقط حروف انگلیسی، عدد، نقطه، خط تیره و زیرخط).';return;}if(pending.verb==='resize'&&(!param||param===s.plan)){el('action-error').textContent='پلن مقصد معتبر و متفاوت از پلن فعلی انتخاب کنید.';return;}if(pending.verb==='rebuild'&&!param){el('action-error').textContent='سیستم‌عامل مقصد را انتخاب کنید.';return;}if(pending.verb==='rename'){const normName=s.provider==='do'?param.toLowerCase():param;const validName=s.provider==='do'?/^[a-z0-9]([a-z0-9-]{1,18}[a-z0-9])$/.test(normName):normName.length>=3&&normName.length<=32&&/^[A-Za-z0-9][A-Za-z0-9._-]*$/.test(normName);if(!validName||normName===s.name){el('action-error').textContent='نام جدید معتبر و متفاوت از نام فعلی وارد کنید.';return;}}if((pending.verb==='password_reset'||pending.verb==='rebuild')&&s.provider==='linode'&&!isValidProvisionPassword(password)){el('action-error').textContent='رمز: 12 تا 64 نویسه، حرف و عدد؛ فقط حروف انگلیسی، اعداد و !@#$%^&*._-';return;}const finalParam=pending.verb==='rename'&&s.provider==='do'?param.toLowerCase():param;const stamp=state.session,id=crypto.randomUUID();state.pending=null;state.mutating=true;state.blocked.set(s.key,id);const body={providerId:s.providerId,serverId:s.id,action:pending.verb,...(['destroy','rebuild','restore'].includes(pending.verb)?{confirmName:name}:{}),...(['snapshot','resize','rebuild','rename','restore'].includes(pending.verb)?{param:finalParam}:{}),...(password?{password}:{})};form.reset();dialog('confirm-dialog').close();const receipt={id,providerId:s.providerId,serverId:s.id,action:pending.verb,param:finalParam||null,status:'dispatching',dispatchedAt:new Date().toISOString()};state.receipts.unshift(receipt);render();renderDetail();try{const data=await client.request('/api/action',{method:'POST',body,key:id});if(stamp!==state.session)return;if(!matchesActionConfirmation(data,id))throw new ApiError('وضعیت این درخواست تأیید نشد. پیش از تکرار، رسید را بررسی کنید.',0,{},true);
+receipt.status=data.operationState;if(receipt.status==='succeeded')releaseReceipt(receipt);toast(data.operationState==='succeeded'?'تکمیل عملیات تأیید شد.':'درخواست پذیرفته شد؛ تکمیل هنوز تأیید نشده است.');
 }catch(error){if(stamp!==state.session)return;const settled=settledActionRejection(error,id);receipt.status=settled?'failed':'unknown';if(settled)state.blocked.delete(s.key);toast(error instanceof ApiError?error.message:'ارسال ناموفق');}finally{delete body.password;password='';if(stamp===state.session){state.mutating=false;render();if(dialog('detail-dialog').open)renderDetail();}}}
 /** @param {string} key */function prepareAck(key){const receipt=state.receipts.find(row=>receiptIdentity(row)===key);if(!receipt||!canMutate()||receipt.status!=='unknown'||receipt.reviewed||!receipt.reconciliation?.reviewReady)return;state.pending={kind:'ack',id:receipt.id,providerId:receipt.providerId,serverId:receipt.serverId};dialog('confirm-dialog').innerHTML=`<form id="ack-form"><div class="dialog-header"><h2 id="confirm-title">تأیید بررسی و بازکردن قفل عملیات نامعلوم</h2><button class="icon-btn" type="button" data-action="close" aria-label="بستن تأیید">${icon('close')}</button></div><div class="dialog-body"><p>حساب / منبع: <bdi>${esc(receipt.providerId)} / ${esc(receipt.serverId)}</bdi></p><p>شواهد ثبت‌شدهٔ Reconciliation: ${reconciliationSummary(receipt.reconciliation)}</p><div class="demo-warning">فقط پس از بررسی واقعی وضعیت منبع در دیتاسنتر و شواهد بالا این قفل را باز کنید. برای تأیید، شناسهٔ دقیق عملیات (<bdi>${esc(receipt.id)}</bdi>) را وارد کنید.</div><label class="field-label" for="ack-operation-id">شناسهٔ دقیق عملیات</label><input class="field" name="operationId" id="ack-operation-id" dir="ltr" autocomplete="off" required><p id="ack-error" class="form-error" role="alert"></p></div><div class="dialog-footer"><button class="btn" type="button" data-action="close">انصراف</button><button class="btn primary" type="submit">ثبت تأیید و بازکردن قفل</button></div></form>`;dialog('confirm-dialog').showModal();}
 /** @param {HTMLFormElement} form */async function submitAck(form){const pending=state.pending,receipt=pending?.kind==='ack'?state.receipts.find(row=>row.id===pending.id&&row.providerId===pending.providerId&&row.serverId===pending.serverId):null;if(!receipt||!canMutate())return;const typed=String(new FormData(form).get('operationId')||'').trim();if(typed!==receipt.id){el('ack-error').textContent='شناسهٔ عملیات واردشده مطابقت ندارد.';return;}const stamp=state.session;state.pending=null;state.mutating=true;dialog('confirm-dialog').close();render();try{await client.request('/api/operation/ack',{method:'POST',body:{providerId:receipt.providerId,serverId:String(receipt.serverId),operationId:receipt.id}});if(stamp!==state.session)return;const current=state.receipts.find(row=>receiptIdentity(row)===receiptIdentity(receipt));
-if(current)current.reviewed=true;readReceipts.add(receiptIdentity(receipt));state.warnings=state.warnings.filter(w=>w.id!==receipt.id||w.providerId!==receipt.providerId||String(w.serverId)!==String(receipt.serverId));const key=JSON.stringify([receipt.providerId,String(receipt.serverId)]);state.blocked.delete(key);if(receipt.serverId==='create')state.createBlocked.delete(receipt.providerId);toast('تأیید بررسی ثبت و قفل نتیجهٔ نامعلوم برداشته شد.');}catch(error){if(stamp!==state.session)return;toast(error instanceof ApiError?error.data?.message||error.message:'تأیید عملیات ناموفق بود.');}finally{if(stamp===state.session){state.mutating=false;render();if(dialog('detail-dialog').open)renderDetail();}}}
+if(current)current.reviewed=true;readReceipts.add(receiptIdentity(receipt));state.warnings=state.warnings.filter(w=>w.id!==receipt.id||w.providerId!==receipt.providerId||String(w.serverId)!==String(receipt.serverId));releaseReceipt(receipt);toast('تأیید بررسی ثبت و قفل نتیجهٔ نامعلوم برداشته شد.');}catch(error){if(stamp!==state.session)return;toast(error instanceof ApiError?error.data?.message||error.message:'تأیید عملیات ناموفق بود.');}finally{if(stamp===state.session){state.mutating=false;render();if(dialog('detail-dialog').open)renderDetail();}}}
+function releaseReceipt(receipt) {
+  const key=JSON.stringify([receipt.providerId,String(receipt.serverId)]);
+  const create=receipt.action==='create' && receipt.serverId==='create';
+  const locks=create?state.createBlocked:state.blocked;
+  const resource=create?receipt.providerId:key;
+  if(locks.get(resource)!==receipt.id)return;
+  state.warnings=state.warnings.filter(w=>w.id!==receipt.id||w.providerId!==receipt.providerId||String(w.serverId)!==String(receipt.serverId));
+  if(!state.warnings.some(w=>w.providerId===receipt.providerId && String(w.serverId)===String(receipt.serverId)))
+    locks.delete(resource);
+}
+/** @param {string} key */
 async function readReceipt(key) {
   const requested=state.receipts.find(row=>receiptIdentity(row)===key);
   const stamp=state.session;
@@ -937,14 +1047,13 @@ async function readReceipt(key) {
     if (stamp!==state.session) return;
     const receipt=state.receipts.find(row=>receiptIdentity(row)===key);
     const operation=data.operation;
-    if (receipt&&operation&&(!operation.id||String(operation.id)===String(receipt.id))&&
-       (!operation.providerId||operation.providerId===receipt.providerId)&&
-       (operation.serverId==null||String(operation.serverId)===String(receipt.serverId))) {
+    if (matchesReceipt(receipt,operation)) {
       const rec=operation.reconciliation;
       receipt.status=operation.state==='accepted'&&rec?.outcome==='succeeded'?'succeeded':String(operation.state||'unknown');
       receipt.reconciliation=rec||null;
       receipt.reviewed=!!operation.reviewed;
       receipt.read=receipt.read||operation.read===true;
+      if(receipt.status==='succeeded'||receipt.reviewed)releaseReceipt(receipt);
       toast(receipt.status==='succeeded'?'تکمیل عملیات با شواهد ارائه‌دهنده تأیید شد.':'وضعیت رسید به‌روزرسانی شد.');
     } else toast('رسید این عملیات تأیید نشد.');
     render();
@@ -1182,7 +1291,11 @@ function renderCreateReview() {
 
 /** @param {HTMLFormElement} form */async function submitCreate(form){if(!canMutate()||!state.catalog)return;const data=new FormData(form),providerId=String(data.get('providerId')),p=state.providers.find(p=>p.id===providerId);if(!p||providerId!==state.catalogProvider||state.createBlocked.has(providerId))return;let password=p.type==='linode'?String(data.get('password')||''):'';const sshKey=String(data.get('sshPublicKey')||'').trim();
   if(p.type==='linode'&&!password&&!sshKey){el('create-error').textContent='یک کلید عمومی SSH یا رمز root وارد کنید.';return;}
-  if(password&&!isValidProvisionPassword(password)){el('create-error').textContent='رمز: 12 تا 64 نویسه، حرف و عدد؛ فقط حروف انگلیسی، اعداد و !@#$%^&*._-';return;}if(sshKey&&!/^(ssh-ed25519|ssh-rsa|ecdsa-sha2-nistp(256|384|521)|sk-ssh-ed25519@openssh\.com|sk-ecdsa-sha2-nistp256@openssh\.com)\s+[A-Za-z0-9+/=]{20,800}(\s+[A-Za-z0-9._@-]{1,128})?$/.test(sshKey)){el('create-error').textContent='کلید عمومی SSH معتبر نیست (قالب استاندارد OpenSSH مانند ssh-ed25519 لازم است).';return;}const body={providerId,providerType:p.type,name:String(data.get('name')).trim(),region:String(data.get('region')),size:String(data.get('size')),image:String(data.get('image')),...(password?{password}:{}),...(sshKey?{sshPublicKey:sshKey}:{}),count:1,ipv6:true,backups:false,monitoring:false};if(!data.get('confirm'))return;const stamp=state.session,id=crypto.randomUUID(),receipt={id,providerId,serverId:'create',action:'create',status:'dispatching',dispatchedAt:new Date().toISOString()};form.reset();dialog('create-dialog').close();dialog('create-dialog').innerHTML='';state.catalog=null;state.createBlocked.add(providerId);state.mutating=true;state.receipts.unshift(receipt);render();try{const result=await client.request('/api/create-server',{method:'POST',key:id,body});if(stamp!==state.session)return;receipt.status=result.operationState||'unknown';toast('نتیجهٔ ساخت: '+fa(result.count)+' از '+fa(result.requested)+'؛ فهرست را تازه‌سازی و تکمیل را بررسی کنید.');}catch(error){if(stamp!==state.session)return;receipt.status=error instanceof ApiError&&error.uncertain?'unknown':'failed';if(error instanceof ApiError&&error.data.safeToRetry===true&&!error.uncertain)state.createBlocked.delete(providerId);toast(error instanceof ApiError?error.message:'ساخت ناموفق');}finally{body.password='';password='';if(stamp===state.session){state.mutating=false;render();}}}
+  if(password&&!isValidProvisionPassword(password)){el('create-error').textContent='رمز: 12 تا 64 نویسه، حرف و عدد؛ فقط حروف انگلیسی، اعداد و !@#$%^&*._-';return;}if(sshKey&&!/^(ssh-ed25519|ssh-rsa|ecdsa-sha2-nistp(256|384|521)|sk-ssh-ed25519@openssh\.com|sk-ecdsa-sha2-nistp256@openssh\.com)\s+[A-Za-z0-9+/=]{20,800}(\s+[A-Za-z0-9._@-]{1,128})?$/.test(sshKey)){el('create-error').textContent='کلید عمومی SSH معتبر نیست (قالب استاندارد OpenSSH مانند ssh-ed25519 لازم است).';return;}const body={providerId,providerType:p.type,name:String(data.get('name')).trim(),region:String(data.get('region')),size:String(data.get('size')),image:String(data.get('image')),...(password?{password}:{}),...(sshKey?{sshPublicKey:sshKey}:{}),count:1,ipv6:true,backups:false,monitoring:false};if(!data.get('confirm'))return;const stamp=state.session,id=crypto.randomUUID(),receipt={id,providerId,serverId:'create',action:'create',status:'dispatching',dispatchedAt:new Date().toISOString()};form.reset();dialog('create-dialog').close();dialog('create-dialog').innerHTML='';state.catalog=null;state.createBlocked.set(providerId,id);state.mutating=true;state.receipts.unshift(receipt);render();try{const result=await client.request('/api/create-server',{method:'POST',key:id,body});if(stamp!==state.session)return;receipt.status=result.operationState||'unknown';toast('نتیجهٔ ساخت: '+fa(result.count)+' از '+fa(result.requested)+'؛ فهرست را تازه‌سازی و تکمیل را بررسی کنید.');}catch(error){if(stamp!==state.session)return;const declined=settledActionRejection(error,id)||(
+  error instanceof ApiError&&error.status===503&&!error.uncertain&&error.data.error===true&&
+  error.data.operationId===id&&error.data.operationState==='not-started'&&error.data.safeToRetry===true&&
+  !error.data.effect&&!error.data.unknown&&!error.data.duplicate&&!error.data.timeout);
+  receipt.status=declined?'failed':'unknown';if(declined)releaseReceipt(receipt);toast(error instanceof ApiError?error.message:'ساخت ناموفق');}finally{body.password='';password='';if(stamp===state.session){state.mutating=false;render();}}}
 function exportCsv(){const blob=new Blob([buildServersCsv(filteredServers())],{type:'text/csv;charset=utf-8'});const url=URL.createObjectURL(blob),a=document.createElement('a');a.href=url;a.download='madar-servers.csv';a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);}
 function setTheme(){state.dark=!state.dark;
   try { localStorage.setItem('madar.appearance',state.dark?'dark':'light'); } catch {}document.documentElement.dataset.theme=state.dark?'dark':'light';el('theme-button').setAttribute('aria-pressed',String(state.dark));el('theme-button').setAttribute('aria-label',state.dark?'فعال کردن تم روشن':'فعال کردن تم تیره');el('theme-button').dataset.icon=state.dark?'sun':'moon';if(state.page==='settings')render();else hydrate();}
@@ -1537,7 +1650,7 @@ async function runBulk(){
     if(stamp!==state.session||client.role!=='admin')return;
     if(bulkDestinationChanged(server,verb))break;
     const id=crypto.randomUUID();
-    state.blocked.add(server.key);
+    state.blocked.set(server.key,id);
     const receipt={id,providerId:server.providerId,serverId:server.id,action:verb,param:null,status:'dispatching',dispatchedAt:new Date().toISOString()};
     state.receipts.unshift(receipt);
     render();
@@ -1546,6 +1659,7 @@ async function runBulk(){
       if(stamp!==state.session)return;
       if(matchesActionConfirmation(data,id)){
         receipt.status=data.operationState;
+        if(receipt.status==='succeeded')releaseReceipt(receipt);
         accepted++;
       }else{
         receipt.status='unknown';
@@ -1573,7 +1687,7 @@ async function runBulk(){
 dialog('bulk-dialog').addEventListener('close',()=>{
   if(!dialog('bulk-dialog').open&&state.pending?.kind==='bulk')state.pending=null;
 });
-document.addEventListener('click',event=>{if(!(event.target instanceof Element))return;const button=event.target.closest('button[data-action]');if(!(button instanceof HTMLButtonElement)||button.disabled)return;const d=button.dataset;switch(d.action){case'navigate':navigate(d.page);break;case'login':client.authenticated?navigate('settings'):showLogin();break;case'logout':void logout();break;case'menu':dialog('menu-dialog').showModal();break;case'close':{const owner=button.closest('dialog');if(owner.id==='auth-dialog')cancelSignIn();owner.close();break;}case'theme':setTheme();break;case'refresh':void refresh();break;case'billing-refresh':void loadBilling();break;case'backup-refresh':void loadBackupHealth();break;case'operations-retry':void loadOperations();break;case'intake-close':void closeIntake(d.id);break;case'diag':void diagnose();break;case'filter':state.filter=d.filter;render();break;case'scope-all':state.filter='all';fleet.account='';fleet.region='';render();break;case'account-retry':void retryAccount(d.account);break;case'fleet-reset':resetFleetControls();render();break;case'view':state.view=d.view;render();break;case'detail':showDetail(d.key);break;case'copy-server-link':void copyServerLink();break;case'detail-tab':state.tab=d.tab;renderDetail();if(state.tab==='timeline')void loadDetailTimeline();if(state.tab==='snaps'){const srv=state.servers.find(x=>x.key===state.selected);if(srv&&!state.snaps[srv.key]?.loaded&&!state.snaps[srv.key]?.loading)void loadSnaps(srv);}{const tab=dialog('detail-dialog').querySelector(`[data-tab="${state.tab}"]`);if(tab instanceof HTMLElement)tab.focus();}break;case'refresh-timeline':void loadDetailTimeline();break;case'older-timeline':void loadDetailTimeline(true);break;case'refresh-snaps':{const srv=state.servers.find(x=>x.key===state.selected);if(srv)void loadSnaps(srv);}break;case'prepare-action':void prepareAction(d.verb,d.backup);break;case'prepare-ack':prepareAck(d.receiptKey);break;case'new-server':void newServer();break;case'export':exportCsv();break;case'receipt':void readReceipt(d.receiptKey);break;case'mark-read':void markOperationRead(d.receiptKey);break;case'warning-receipt':void inspectWarning(d.provider,d.id);break;case'save-view':openViewDialog();break;case'apply-view':applyView(Number(d.index));break;case'delete-view':void deleteView(Number(d.index));break;case'bulk-start':openBulk(d.verb);break;case'bulk-run':void runBulk();break;case'clear-selection':state.selectedKeys.clear();render();break;case'views-manage':openViewsDialog();break;case'view-move':void moveView(Number(d.index),Number(d.dir));break;case'view-delete':void deleteView(Number(d.index));break;case'view-apply':applyViewFromManager(Number(d.index));break;case'prefs-retry':void loadPrefs();break;case'prefs-reset-open':openPrefsReset();break;case'prefs-reset':void runPrefsReset();break;}});
+document.addEventListener('click',event=>{if(!(event.target instanceof Element))return;const button=event.target.closest('button[data-action]');if(!(button instanceof HTMLButtonElement)||button.disabled)return;const d=button.dataset;switch(d.action){case 'account-security':void openAccountSecurity();break;case'navigate':navigate(d.page);break;case'login':client.authenticated?navigate('settings'):showLogin();break;case'logout':void logout();break;case'menu':dialog('menu-dialog').showModal();break;case'close':{const owner=button.closest('dialog');if(owner.id==='auth-dialog')cancelSignIn();owner.close();break;}case'theme':setTheme();break;case'refresh':void refresh();break;case'billing-refresh':void loadBilling();break;case'backup-refresh':void loadBackupHealth();break;case'operations-retry':void loadOperations();break;case'intake-close':void closeIntake(d.id);break;case'diag':void diagnose();break;case'filter':state.filter=d.filter;render();break;case'scope-all':state.filter='all';fleet.account='';fleet.region='';render();break;case'account-retry':void retryAccount(d.account);break;case'fleet-reset':resetFleetControls();render();break;case'view':state.view=d.view;render();break;case'detail':showDetail(d.key);break;case'copy-server-link':void copyServerLink();break;case'detail-tab':state.tab=d.tab;renderDetail();if(state.tab==='timeline')void loadDetailTimeline();if(state.tab==='snaps'){const srv=state.servers.find(x=>x.key===state.selected);if(srv&&!state.snaps[srv.key]?.loaded&&!state.snaps[srv.key]?.loading)void loadSnaps(srv);}{const tab=dialog('detail-dialog').querySelector(`[data-tab="${state.tab}"]`);if(tab instanceof HTMLElement)tab.focus();}break;case'refresh-timeline':void loadDetailTimeline();break;case'older-timeline':void loadDetailTimeline(true);break;case'refresh-snaps':{const srv=state.servers.find(x=>x.key===state.selected);if(srv)void loadSnaps(srv);}break;case'prepare-action':void prepareAction(d.verb,d.backup);break;case'prepare-ack':prepareAck(d.receiptKey);break;case'new-server':void newServer();break;case'export':exportCsv();break;case'receipt':void readReceipt(d.receiptKey);break;case'mark-read':void markOperationRead(d.receiptKey);break;case'warning-receipt':void inspectWarning(d.provider,d.id);break;case'save-view':openViewDialog();break;case'apply-view':applyView(Number(d.index));break;case'delete-view':void deleteView(Number(d.index));break;case'bulk-start':openBulk(d.verb);break;case'bulk-run':void runBulk();break;case'clear-selection':state.selectedKeys.clear();render();break;case'views-manage':openViewsDialog();break;case'view-move':void moveView(Number(d.index),Number(d.dir));break;case'view-delete':void deleteView(Number(d.index));break;case'view-apply':applyViewFromManager(Number(d.index));break;case'prefs-retry':void loadPrefs();break;case'prefs-reset-open':openPrefsReset();break;case'prefs-reset':void runPrefsReset();break;}});
 document.addEventListener('input',event=>{const input=event.target;if(input instanceof HTMLInputElement && input.id==='create-image-search'){updateCreateImages();return;}if(!(event instanceof InputEvent&&event.isComposing))applySearch(input);});
 document.addEventListener('compositionstart',event=>{
   if(event.target instanceof HTMLInputElement&&event.target.id==='fleet-search')composingFleetSearch=event.target;

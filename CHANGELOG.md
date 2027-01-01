@@ -1,6 +1,20 @@
 # Changelog
 
-## 1.0.1 (unreleased)
+## 1.0.2 (unreleased)
+
+Sign in through Telegram again after upgrading. Open **Settings → Accounts and sessions** to add an account, replace a token, encrypt older credentials or sign out other devices. The panel needs a Telegram admin session for these changes. If you sent a working credential in chat, replace it and revoke the old one.
+
+- The bot generates a one-time code when you send `/password` in a private chat. Only the newest code for that admin works, for up to five minutes. Telegram message removal is best effort.
+- Account changes now check for concurrent edits. Key rotation stops if Madar cannot verify that the replacement belongs to the same account.
+- The panel keeps an operation locked when its outcome is uncertain. A matching, verified receipt lets you use the control again. Telegram receipts distinguish acceptance from completion.
+
+پس از ارتقا دوباره از تلگرام وارد پنل شوید. در **تنظیمات ← حساب‌ها و نشست‌ها** می‌توانید حساب اضافه کنید، کلید عوض کنید، اطلاعات قدیمی را رمزگذاری کنید و نشست‌های دیگر را ببندید. اگر قبلاً کلیدی در چت فرستاده‌اید، آن را جایگزین کنید و کلید قبلی را باطل کنید.
+
+- برای ورود، `/password` را به‌تنهایی در چت خصوصی ربات بفرستید. فقط آخرین کد همان مدیر تا پنج دقیقه و برای یک بار معتبر است. ممکن است تلگرام اجازهٔ حذف پیام را ندهد.
+- پنل پیش از ذخیره، تغییر هم‌زمان فهرست حساب‌ها را بررسی می‌کند. اگر هویت حساب تأیید نشود، تعویض کلید متوقف می‌شود.
+- اگر نتیجهٔ عملیات نامشخص باشد، پنل جلوی ارسال دوباره را می‌گیرد. رسید تأییدشدهٔ همان عملیات قفل را باز می‌کند. ربات هم پذیرش درخواست و تأیید تکمیل آن را جدا نشان می‌دهد.
+
+## [v1.0.1](https://github.com/KanekiDevPro/madar/releases/tag/v1.0.1)
 
 **If an older bot message contains a root password that still works, change it.** Updating Madar cannot invalidate an existing password or erase copies of a message.
 

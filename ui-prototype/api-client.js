@@ -17,8 +17,8 @@ export function createApiClient({origin,fetchImpl=fetch,onUnauthorized=()=>{},ti
   /** @param {string} path @param {{method?:string,body?:any,key?:string,public?:boolean,candidate?:string,summary?:boolean}} options */
   async function request(path,options={}){
     const method=options.method||'GET',url=new URL(path,base.origin);
-    const getRoutes=['/api/auth','/api/diag','/api/servers','/api/billing','/api/audit','/api/catalog','/api/operation','/api/prefs','/api/intake','/api/backup/status','/api/favorites','/api/workspace','/api/operator-access','/api/account-reports'];
-    const postRoutes=['/api/bootstrap','/api/revoke','/api/action','/api/create-server','/api/operation/ack','/api/operation/read','/api/prefs/save','/api/prefs/reset','/api/intake/close','/api/server-traffic','/api/workspace/save','/api/operator-access/update','/api/account-reports/settings'];
+    const getRoutes=['/api/auth','/api/diag','/api/servers','/api/billing','/api/audit','/api/catalog','/api/operation','/api/prefs','/api/intake','/api/backup/status','/api/favorites','/api/workspace','/api/connections','/api/operator-access','/api/account-reports'];
+    const postRoutes=['/api/bootstrap','/api/revoke','/api/action','/api/create-server','/api/operation/ack','/api/operation/read','/api/prefs/save','/api/prefs/reset','/api/intake/close','/api/server-traffic','/api/workspace/save','/api/connections/update','/api/operator-access/update','/api/account-reports/settings'];
     if(!path.startsWith('/api/')||url.origin!==base.origin||url.hash||url.username||url.password||!(method==='GET'?getRoutes:method==='POST'?postRoutes:[]).includes(url.pathname))throw new ApiError('مسیر یا روش API مجاز نیست.');
     const params={ '/api/servers':['providerId'], '/api/billing':['provider'], '/api/catalog':['providerId','region'], '/api/operation':['providerId','id','serverId','cursor'] }[url.pathname]||[];
     for(const key of url.searchParams.keys())if(!params.includes(key))throw new ApiError('پارامتر URL مجاز نیست.');
@@ -29,9 +29,9 @@ export function createApiClient({origin,fetchImpl=fetch,onUnauthorized=()=>{},ti
     const key=options.candidate??token;
     if(!publicRoute&&!key)throw new ApiError('ابتدا وارد شوید.',401);
     if(method==='GET'&&['/api/intake','/api/backup/status','/api/operator-access'].includes(url.pathname)&&role!=='admin')throw new ApiError('دسترسی فقط برای مدیر.',403);
-    if(url.pathname==='/api/favorites'&&(role!=='admin'||!token.startsWith('sess_')))throw new ApiError('با نشست ربات تلگرام وارد شوید.',403);
+    if(['/api/favorites','/api/connections','/api/connections/update'].includes(url.pathname)&&(role!=='admin'||!token.startsWith('sess_')))throw new ApiError('با نشست ربات تلگرام وارد شوید.',403);
     const snapshotRead=url.pathname==='/api/action'&&options.body?.action==='snaps';
-    const adminPost=method==='POST'&&['/api/action','/api/create-server','/api/operation/ack','/api/intake/close','/api/workspace/save','/api/operator-access/update','/api/account-reports/settings'].includes(url.pathname)&&!snapshotRead;
+    const adminPost=method==='POST'&&['/api/action','/api/create-server','/api/operation/ack','/api/intake/close','/api/workspace/save','/api/connections/update','/api/operator-access/update','/api/account-reports/settings'].includes(url.pathname)&&!snapshotRead;
     const mutation=method==='POST'&&['/api/action','/api/create-server'].includes(url.pathname)&&!snapshotRead;
     if(adminPost&&role!=='admin')throw new ApiError('دسترسی فقط‌خواندنی است.',403);
     if(mutation&&(!options.key||!/^[A-Za-z0-9_-]{8,64}$/.test(options.key)))throw new ApiError('کلید عملیات لازم است.');
@@ -53,7 +53,10 @@ export function createApiClient({origin,fetchImpl=fetch,onUnauthorized=()=>{},ti
       /** @type {ApiData} */ const data=await response.json();
       if(!detached&&stamp!==epoch)throw new ApiError('پاسخ متعلق به نشست قبلی است.',response.status,data);
       if(!response.ok||data.error||data.ok===false){
-        const uncertain=mutation&&(!!data.unknown||!!data.timeout||!!data.effect||data.operationState==='unknown'||response.status>=500);
+        const declinedCreate=url.pathname==='/api/create-server' && response.status===503 &&
+        data.error===true && data.safeToRetry===true && !!options.key && data.operationId===options.key &&
+        data.operationState==='not-started' && !data.duplicate && !data.unknown && !data.effect && !data.timeout;
+      const uncertain=mutation&&(!!data.unknown||!!data.timeout||!!data.effect||data.operationState==='unknown'||(response.status>=500&&!declinedCreate));
         const message=responseMessage(response.status,uncertain);
         throw new ApiError(message,response.status,data,uncertain);
       }
@@ -170,4 +173,11 @@ export const SERVER_CSV_COLUMNS = ['name','providerId','serverId','provider','re
       s.provider==='do'?basis.basis:'',s.provider==='do'?basis.reason:''];
   });
   return '\ufeff'+[SERVER_CSV_COLUMNS,...rows].map(row=>row.map(value=>csvCell(String(value??''))).join(',')).join('\r\n');
+}
+
+/** @param {any} receipt @param {any} operation */
+export function matchesReceipt(receipt,operation){
+  return !!receipt?.id && !!receipt.providerId && receipt.serverId!=null &&
+    operation?.id===receipt.id && operation.providerId===receipt.providerId &&
+    operation.serverId!=null && String(operation.serverId)===String(receipt.serverId);
 }

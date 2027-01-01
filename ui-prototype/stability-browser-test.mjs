@@ -118,7 +118,7 @@ try{
  });
 
  await check('DO omits passwords and offers a retry after a safe rejection',async()=>{
- let posted=0;await page.route('**/api/create-server',route=>{posted++;assert.equal('password' in route.request().postDataJSON(),false);return route.fulfill({status:400,json:{ok:false,error:true,operationState:'failed',safeToRetry:true}});});
+ let posted=0;await page.route('**/api/create-server',route=>{posted++;assert.equal('password' in route.request().postDataJSON(),false);return route.fulfill({status:400,json:{ok:false,error:true,operationId:route.request().headers()['idempotency-key'],operationState:'failed',safeToRetry:true}});});
  await page.locator('#create-name').fill('test-fixture');assert.equal(await page.locator('#create-password').count(),0);await page.locator('[name=confirm]').check();await page.getByRole('button',{name:'ارسال ساخت یک‌باره'}).click();
 
  await page.waitForFunction(()=>document.getElementById('toast').textContent.includes('پذیرفته نشد'));assert.equal(posted,1);
@@ -223,16 +223,18 @@ try{
   assert.ok(Object.values(weights).every(({family})=>/^["']?Vazirmatn/i.test(family)));
  });
  await check('Read-only receipt reconciliation updates receipt badge and displays provider evidence in drawer and operations without unlocking unknown',async()=>{
-  await page.route('**/api/action',route=>route.fulfill({status:202,json:{ok:true,operationState:'accepted',operationId:route.request().headers()['idempotency-key']}}));
+let submitted;
+  await page.route('**/api/action',route=>{submitted=route.request().postDataJSON();return route.fulfill({status:202,json:{ok:true,operationState:'accepted',operationId:route.request().headers()['idempotency-key']}});});
   await page.locator('.server-name, .server-card').first().click();await page.getByRole('button',{name:'راه‌اندازی مجدد',exact:true}).click();await page.getByRole('button',{name:'تأیید و ارسال یک‌باره'}).click();
   await page.waitForFunction(()=>document.getElementById('toast').textContent.includes('پذیرفته'));
   assert.equal(await page.locator('[data-detail-receipt]').count(),1);
   assert.match(await page.locator('[data-detail-receipt]').innerText(),/هنوز بررسی نشده/);
-  await page.route('**/api/operation?*',route=>route.fulfill({json:{ok:true,operation:{id:new URL(route.request().url()).searchParams.get('id'),state:'succeeded',reconciliation:{outcome:'succeeded',checkedAt:'2026-10-16T00:00:00Z',evidence:{kind:'do-action',actionId:101,status:'completed'}}}}}));
+  await page.route('**/api/operation?*',route=>route.fulfill({json:{ok:true,operation:{providerId:submitted.providerId,serverId:submitted.serverId,id:new URL(route.request().url()).searchParams.get('id'),state:'accepted',reconciliation:{outcome:'succeeded',checkedAt:'2026-10-16T00:00:00Z',evidence:{kind:'do-action',actionId:101,status:'completed'}}}}}));
   await page.locator('[data-detail-receipt]').getByRole('button',{name:'استعلام فقط‌خواندنی رسید',exact:true}).click();
   await page.waitForFunction(()=>document.getElementById('toast').textContent.includes('تکمیل عملیات با شواهد ارائه‌دهنده تأیید شد'));
   assert.match(await page.locator('[data-detail-receipt]').innerText(),/تکمیل‌شده \(شواهد provider\)/);
   assert.match(await page.locator('[data-detail-receipt]').innerText(),/DO action #101 \(completed\)/);
+  assert.ok(await page.getByRole('button',{name:'راه‌اندازی مجدد',exact:true}).isEnabled());
   await page.keyboard.press('Escape');
   await page.locator('#desktop-nav [data-page=operations]').click();
   assert.match(await page.locator('#page-content').innerText(),/تکمیل‌شده \(شواهد provider\)/);

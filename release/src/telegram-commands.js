@@ -63,19 +63,14 @@ export async function routeBotCommand(text,userId,chatId,env,whOrigin,services){
   if(custom){
     const removed=await services.deleteTelegramMessage(chatId,services.messageId,env);
     if(!removed)await send(botEnglish(env)?'Delete your message manually. Automatic removal was not confirmed.':'حذف خودکار تأیید نشد. لطفاً پیام حاوی رمز را خودتان پاک کنید.');
+    await send(botEnglish(env)?'Use /password without arguments. Replace any password you sent.':'دستور /password را بدون ورودی بفرستید. اگر رمز فعالی فرستادید آن را تغییر دهید.');
+    return true;
   }
   const hasStore=!!env.CONTROL_PLANE;
   if(!hasStore){await send((botEnglish(env)?"Secure login requires the CONTROL_PLANE Durable Object binding.":'برای ورود امن، بایندینگ CONTROL_PLANE از نوع Durable Object لازم است.'));return true;}
-  // Optional user-chosen password: "/password MySecret1". Without an argument
-  // a random 8-char password (no confusing I/L/O/0/1) is generated.
-  let pwd='';
-  if(custom){
-    pwd=toAsciiDigits(custom.trim());
-    if(pwd.length<6||pwd.length>64||/\s/.test(pwd)){await send((botEnglish(env)?"Choose 6–64 characters without spaces.":'رمز دلخواه باید ۶ تا ۶۴ نویسه و بدون فاصله باشد.'));return true;}
-  }else{
-    const CH='ABCDEFGHJKMNPQRSTUVWXYZ23456789',r=new Uint32Array(8);crypto.getRandomValues(r);
-    pwd=[...r].map(x=>CH[x%CH.length]).join('');
-  }
+  const CH='ABCDEFGHJKMNPQRSTUVWXYZ23456789',r=new Uint32Array(10);
+  crypto.getRandomValues(r);
+  const pwd=[...r].map(x=>CH[x%CH.length]).join('');
   const ok=await setConnectPassword(env,userId,pwd);
   // Worker identity stamp: the chat must be able to verify WHICH worker issued
   // this password (the webhook target). If it differs from the URL the panel
@@ -90,7 +85,8 @@ export async function routeBotCommand(text,userId,chatId,env,whOrigin,services){
   const title=en?'Panel sign-in code':'رمز اتصال پنل';
   const hint=en?'Use once within 5 minutes. Choose the connection password option. Do not share this code.':
     'فقط یک‌بار تا 5 دقیقه معتبر است. گزینهٔ «رمز اتصال» را در پنل انتخاب کنید. این رمز را برای کسی نفرستید.';
-  const confirmation=custom?(en?'Your chosen code is ready.':'رمز انتخابی آماده است.'):`${title}: <code>${escapeHtml(pwd)}</code>`;
-  await sendTelegramMessage(chatId,`🔐 ${confirmation}\n\n⏳ ${hint}${where}`,env);
+  const confirmation=title+': <code>'+escapeHtml(pwd)+'</code>';
+  const reply=await sendTelegramMessage(chatId,'🔐 '+confirmation+'\n\n⏳ '+hint+where,env);
+  if(reply && services.rememberCodeMessage)await services.rememberCodeMessage(env,userId,pwd,chatId,reply);
   return true;
 }

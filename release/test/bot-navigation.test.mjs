@@ -2,12 +2,14 @@ import {createTelegramActionMenu} from '../src/telegram-action-menu.js';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import worker from '../src/worker.js';
-import { environment, mockNetwork, provider } from './helpers.mjs';
+import { environment, mockNetwork, provider, request, context } from './helpers.mjs';
 
-function fixture({denyDelete=false, operator=false}={}) {
+function fixture({denyDelete=false, operator=false, offline=false}={}) {
   const env = environment();
   let seq = 17300;
-  const calls = mockNetwork(url => operator && String(url).startsWith('https://api.linode.com/')
+  const calls = mockNetwork(url => offline&&String(url).endsWith('/linode/instances/42')
+    ?Response.json({id:42,status:'offline'})
+    :operator && String(url).startsWith('https://api.linode.com/')
     ? Response.json({id:42,label:'test-server',status:'running'})
     : denyDelete&&String(url).endsWith('/deleteMessage')
     ?Response.json({ok:false,description:'private-fixture'},{status:403})
@@ -66,7 +68,7 @@ test('first account guidance, inactive account and unavailable storage remain di
 test('language persists per private admin chat and updates command labels, help links and account menus', async()=>{
   const {env,send,payloads}=fixture();
   env.PANEL_URL='https://panel.invalid/?secret=discard#old';
-  const state=JSON.stringify({k:'add_dc',type:'do'});
+  const state=JSON.stringify({k:'wiz',stage:'name'});
   await env.KV.put('st_123',state);
   const chooser=await send('/language');
   assert.ok(actions(chooser).includes('language:en'));
@@ -109,6 +111,21 @@ test('diagnostics use a fixed summary without provider access, raw identifiers, 
   assert.match((await send('/start',{user:456})).text,/مدار/);
 });
 
+test('receipt and history distinguish accepted requests from verified completion',async()=>{
+  const {env,send}=fixture({offline:true});
+  await env.KV.put('providers_123',JSON.stringify([provider]));
+  const scope=(await import('node:crypto')).createHash('sha256').update('fixture-account').digest('hex');
+  const {data}=env.CONTROL_PLANE.get('v2:linode:'+scope);
+  const row={id:'local-101',providerId:provider.id,userId:'123',action:'shutdown',serverId:'42',state:'accepted',ts:new Date().toISOString()};
+  data.set('operation:'+row.id,row);
+  const receipt='/receipt '+provider.id+' '+row.id;
+  await send('/language en');
+  assert.match((await send('/ops')).text,/Accepted/);
+  for(const command of [receipt,'/ops'])assert.match((await send(command)).text,/Completion verified after review/);
+  await send('/language fa');
+  assert.match((await send(receipt)).text,/تکمیل پس از استعلام تأیید شد/);
+});
+
 test('private health and operations guidance respect the selected language',async()=>{
   const {send}=fixture();
   await send('/language en');
@@ -142,13 +159,14 @@ test('custom login codes are removed without being repeated, random codes remain
   await send('/language '+language);
   const custom=await send('/password test<9&>');
   assert.doesNotMatch(custom.text,/test|&lt;9/);
-  assert.match(custom.text,language==='en'?/chosen code/:/رمز انتخابی/);
+    assert.match(custom.text,/\/password/);
+    assert.equal((await send('/password 123456')).text.includes('123456'),false);
   await send('/ramz@fixture x');
   const deleted=payloads('deleteMessage');
-  assert.deepEqual(deleted.map(item=>item.message_id),[17302,17303]);
+  assert.deepEqual(deleted.map(item=>item.message_id),[17302,17303,17304]);
   const generated=await send('/password');
-  assert.match(generated.text,/<code>[A-Z2-9]{8}<\/code>/);
-  assert.equal(payloads('deleteMessage').length,2);
+    assert.match(generated.text,/<code>[A-Z2-9]{10}<\/code>/);
+  assert.equal(payloads('deleteMessage').length,3);
  }
 });
 
@@ -212,8 +230,9 @@ test('private AWS input and expired callbacks keep guidance localized without ec
   await send('language:en',{button:true});
   await env.KV.put('st_123',JSON.stringify({k:'aws_keys',stage:'id',region:'us-east-1'}));
   for(const value of ['invalid-fixture-id','AKIAIOSFODNN7EXAMPLE','bad-fixture-secret']){
+    await env.KV.put('st_123',JSON.stringify({k:'aws_keys',stage:'secret',region:'us-east-1'}));
     const msg=await send(value);
-    assert.ok(msg.text.includes('delete'),msg.text.slice(0,15));
+    assert.ok(/delete/i.test(msg.text),msg.text.slice(0,15));
     assert(!JSON.stringify(msg).includes(value));
     assert.doesNotMatch(JSON.stringify(msg),/[\u0600-\u06ff]/);
   }
@@ -250,39 +269,34 @@ test('localized snapshot controls preserve provider and immutable snapshot refer
   }
 });
 
-test('token prompts warn about manual cleanup even if input state expires',async()=>{
+test('token setup links point to settings and never establish a chat prompt',async()=>{
   for(const lang of ['fa','en']){
     const {env,send,calls}=fixture();
     await send('language:'+lang,{button:true});
     const prompt=await send('add_dc_do',{button:true});
-    assert.match(prompt.text,lang==='fa'?/خودتان.*پاک کنید/:/Delete it yourself/);
+    assert.match(prompt.text,lang==='fa'?/تنظیمات/:/Settings/);
     await env.KV.delete('st_123');
     assert.equal(await send('expired-fixture-only'),null);
     const all=await send('aws_add_all',{button:true});
-    assert.match(all.text,lang==='fa'?/خودتان.*پاک کنید/:/Delete it yourself/);
+    assert.match(all.text,lang==='fa'?/تنظیمات/:/Settings/);
     assert(!calls.some(c=>String(c.body).includes('expired-fixture-only')));
     assert(calls.every(c=>new URL(c.url).hostname==='api.telegram.org'));
   }
 });
 
-test('never prompt for a token without saved state, warn if cleanup fails on invalid tokens',async()=>{
+test('legacy credential prompts are retired, including failed Telegram cleanup',async()=>{
   const {env,send,calls}=fixture({denyDelete:true});
   await send('language:en',{button:true});
-  const put=env.KV.put.bind(env.KV);
-  env.KV.put=async(key,...args)=>{if(key==='st_123')throw Error('fixture');return put(key,...args);};
-  const blocked=await send('add_dc_do',{button:true});
-  assert.match(blocked.text,/Do not send/);
-  env.KV.put=put;
-  for(const type of ['do','linode']){
+  for(const type of ['do','linode','aws']){
     const prompt=await send('add_dc_'+type,{button:true});
-    assert.match(prompt.text,/API token/);
+    assert.match(prompt.text,/Settings/);
+    assert.equal(await env.KV.get('st_123'),null);
+    await env.KV.put('st_123',JSON.stringify({k:'add_dc',type}));
     const result=await send('fake-99');
-    assert.match(result.text,/delete your token/);
+    assert.match(result.text,/delete your message/i);
     assert(!result.text.includes('fake-99'));
     assert.equal(await env.KV.get('st_123'),null);
   }
-  const region=await send('add_dc_aws',{button:true});
-  assert.equal(region.reply_markup.inline_keyboard.at(-1)[0].text,'❌ Cancel');
   assert(calls.every(c=>new URL(c.url).hostname==='api.telegram.org'));
 });
 
@@ -389,4 +403,17 @@ test('panel access requires a matching private chat and a clean HTTPS address; t
   assert.equal(link.search,'');
   assert.match(link.hash,/^#bootstrap=[\w-]+\.[\w-]+$/);
   assert.ok(calls.every(c=>c.redirect==='manual'));
+});
+
+test('consuming a generated code deletes its bot reply and resets the bootstrap attempt counter', async()=>{
+  const {send,env,payloads}=fixture();
+  const exchange=password=>worker.fetch(request('/api/bootstrap',{password},'',{'CF-Connecting-IP':'192.0.2.44'}),env,context);
+  const reply=await send('/password');
+  const code=reply.text.match(/<code>([A-Z2-9]{10})<\/code>/)[1];
+  for(let i=0;i<14;i++)assert.equal((await exchange('invalid-code')).status,401);
+  assert.equal((await exchange(code)).status,200);
+  assert.ok(payloads('deleteMessage').some(m=>Number(m.chat_id)===123 && m.message_id===17301));
+  assert.equal((await exchange(code)).status,401);
+  for(let i=0;i<14;i++)assert.equal((await exchange('invalid-code')).status,401);
+  assert.equal((await exchange('invalid-code')).status,429);
 });

@@ -116,6 +116,12 @@ async function installFixture(context, inventory = servers) {
       case 'GET /api/account-reports': return reply({ ok: true, accounts: [] });
       case 'GET /api/audit': return reply({ ok: true, audit: [] });
       case 'GET /api/prefs': return reply({ ok: true, prefs: { views: [], density: 'comfortable' }, updatedAt: null, revision: '0' });
+      case 'GET /api/connections':
+        if(key!==bootstrapSession)return reject('expected Telegram sign-in');
+        return reply({ok:true,revision:'a'.repeat(64),legacy:1,sessions:[{created:Date.now(),current:true,expires:Date.now()+60000}],accounts:[{id:'dc_local',name:'Demo',type:'do'}],regions:['us-east-1']});
+      case 'POST /api/connections/update':
+        if(key!==bootstrapSession)return reject('expected Telegram sign-in');
+        return reply({ok:true});
       case 'GET /api/favorites':
         if (key !== bootstrapSession) return reject('favorites require the Telegram fixture session');
         return reply({ ok: true, items: [] });
@@ -247,7 +253,7 @@ async function firstVisit(page,fixture,width){
   await openLogin();
   await checkLayout(page,'compact login');
   const capture=()=>authDialog(page).screenshot({animations:'disabled',caret:'hide'});
-  const baseline=await capture();
+ const baseline=await capture();
   await page.keyboard.press('Escape');
   await authDialog(page).waitFor({state:'hidden'});
   await openLogin();
@@ -402,6 +408,33 @@ async function viewerReadsAndErrors(page, fixture) {
   await checkNoCredentialPersistence(page);
 }
 
+async function accountSecurity(page,fixture) {
+  await page.goto(origin+'/#bootstrap='+bootstrapInput);
+  await serverLink(page,'matrix-first').waitFor();
+  await navigate(page,'settings');
+  await page.locator('[data-action=account-security]').first().click();
+  const dialog=page.locator('dialog[open]:has(#security-body)');
+  const target=dialog.locator('[name=target]');
+  const fixtureToken='offline-test-secret';
+  const updates=()=>fixture.requests.filter(r=>r.path==='/api/connections/update').map(r=>r.body);
+  await target.selectOption('dc_local');
+  await dialog.locator('[name=token]').fill(fixtureToken);
+  await dialog.locator('form button').click();
+  await target.waitFor();
+  assert.deepEqual(updates(),[{type:'do',providerId:'dc_local',action:'rotate',revision:'a'.repeat(64),token:fixtureToken}]);
+  assert.equal(await dialog.locator('[name=token]').inputValue(),'');
+  await checkNoCredentialPersistence(page,[fixtureToken]);
+  assert.ok(await dialog.evaluate(el=>el.scrollWidth<=el.clientWidth+1));
+  await dialog.locator('[name=type]').selectOption('aws');
+  assert.equal(await dialog.locator('input[type=password]').count(),2);
+  page.once('dialog',d=>d.accept());
+  await dialog.locator('button[value=others]').click();
+  await target.waitFor();
+  assert.deepEqual(updates()[1],{action:'others',revision:'a'.repeat(64)});
+  await page.keyboard.press('Escape');
+  await dialog.waitFor({state:'detached'});
+}
+
 async function adminOperationsAndBootstrap(page, fixture) {
   await page.goto(`${origin}/?key=matrix-undisclosed-query#bootstrap=${bootstrapInput}`);
   await serverLink(page, 'matrix-first').waitFor();
@@ -537,6 +570,7 @@ async function runEngine(engine) {
     for(const width of [320,640])await run('first-visit-reopen',width,firstVisit,[]);
     for (const width of widths) await run('responsive-light-dark', width, responsive);
     await run('viewer-reads-keyboard-errors', 390, viewerReadsAndErrors);
+    await run('mobile-accounts-and-sessions',390,accountSecurity);
     await run('admin-bootstrap-cancel-idempotency', 1440, adminOperationsAndBootstrap);
     if (fleetSize) {
       const inventory = [sample, ...Array.from({ length: fleetSize - 1 }, (_, index) =>
