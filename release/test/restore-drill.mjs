@@ -39,9 +39,29 @@ try{
     assert.equal(await good(page),true);
     snapshots.push(page);
   }
+  // A grant from an older backup must stay revoked after a restore.
+  const grant={op:'botaccess',action:'set',target:'789',account:'dc_audit',role:'operator',scope:'linode:'+'a'.repeat(64)};
+  assert.equal((await call('access',grant)).ok,true);
+  const {grants}=await call('access',{op:'botaccess',action:'list',userId:'789'});
+  const request={op:'botrequests',action:'add',userId:'789',owner:'123',account:grant.account,scope:grant.scope,grantId:grants[0].id,serverId:'42',verb:'reboot'};
+  assert.equal((await call('access',request)).ok,true);
+  const audit=await call('access',{op:'backup'});
+  assert.equal(audit.auditOnly.count,2);
+  assert.equal((await call('access',{...grant,role:'off'})).ok,true);
+  async function checkAccess(mode){
+    const result=await call('access',{op:'restore',entries:audit.entries,mode,apply:true});
+    assert.equal(result.skipped,2);
+    assert.equal(result.created,0);
+    assert.equal((await call('access',request)).reason,'operator-required');
+    assert.deepEqual((await call('access',{op:'botaccess',action:'list',userId:'789'})).grants,[]);
+  }
+  await checkAccess('replace');
   await runtime.dispose();
   call=await open('destination');
+  await checkAccess('create');
   const started=performance.now();
+  assert.equal((await call('access',request)).reason,'operator-required');
+  assert.equal((await call('access',{op:'backup'})).total,0);
   for(const [i,scope] of scopes.entries()){
     const page=snapshots[i];
     const restore=async(snapshot,apply)=>{
@@ -77,7 +97,7 @@ try{
     assert.equal((await call(scope,{op:'acquire',resource:'42'})).reason,'uncertain');
   }
   assert.equal(external,0);
-  console.log(JSON.stringify({stores:2,scopes:2,records:8,restarted:true,digestsMatched:2,restoreMs,external}));
+  console.log(JSON.stringify({stores:2,scopes:3,records:8,auditOnlySkipped:2,restarted:true,digestsMatched:2,restoreMs,external}));
 }finally{
   await runtime?.dispose();
   await rm(dir,{recursive:true,force:true,maxRetries:3});

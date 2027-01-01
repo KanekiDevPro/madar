@@ -50,8 +50,8 @@ test('manage menu keeps one job per screen; add and AWS tools move to submenus',
   await h.showAddDcMenu('999', 7, '123', e);
   const payload2 = JSON.parse(calls2.filter(c => String(c.url).includes('editMessageText')).at(-1).body);
   const rows2 = payload2.reply_markup.inline_keyboard;
-  assert.match(payload2.text, /➕ <b>افزودن دیتاسنتر<\/b>/);
-  assert.deepEqual(rows2.map(r => r.map(b => b.callback_data)), [['add_dc_do', 'add_dc_linode'], ['add_dc_aws', 'aws_add_all'], ['manage_dcs']], 'add submenu keeps provider chips together with a way back');
+  assert.match(payload2.text, /افزودن حساب/);
+  assert.deepEqual(rows2.map(r=>r.map(b=>b.callback_data)),[['connect_accounts'],['manage_dcs']]);
 });
 
 test('AWS tools submenu lists all three tools full-width and round-trips back', async () => {

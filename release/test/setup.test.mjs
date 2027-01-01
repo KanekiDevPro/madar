@@ -1,9 +1,24 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
-import {verifyConfig,verifyLock} from '../scripts/setup.mjs';
-import {readFileSync} from 'node:fs';
+import {freshConfig,saveFresh,verifyConfig,verifyLock} from '../scripts/setup.mjs';
+import {tmpdir} from 'node:os';
+import {join} from 'node:path';
+import {mkdtempSync,rmSync,readFileSync} from 'node:fs';
 import {MADAR_VERSION} from '../src/version.js';
 const lock=JSON.parse(readFileSync(new URL('../package-lock.json',import.meta.url)));
+test('guided setup builds a new offline config and never overwrites an installation',()=>{
+  const dir=mkdtempSync(join(tmpdir(),'madar-install-'));
+  try{
+    const config=freshConfig('example-01','b'.repeat(32));
+    assert.deepEqual(verifyConfig(config),[]);
+    assert.deepEqual(config.triggers.crons,[]);
+    assert.equal(config.vars,undefined);
+    for(const args of [['../oops','a'.repeat(32)],['abc','private-canary']])assert.throws(()=>freshConfig(...args));
+    saveFresh(config,dir);
+    assert.throws(()=>saveFresh(freshConfig('example-02','c'.repeat(32)),dir),{code:'EEXIST'});
+    assert.deepEqual(JSON.parse(readFileSync(join(dir,'wrangler.deploy.json'),'utf8')),config);
+  }finally{rmSync(dir,{recursive:true,force:true});}
+});
 const example={name:'demo',main:'dist/deploy/worker.mjs',compatibility_date:'2026-10-01',
   kv_namespaces:[{binding:'KV',id:'a'.repeat(32)}],
   durable_objects:{bindings:[{name:'CONTROL_PLANE',class_name:'ControlPlane'}]},

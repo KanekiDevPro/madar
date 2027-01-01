@@ -43,26 +43,46 @@ test('English bot handles stale controls, unavailable AWS and invalid account wi
   }
 });
 
+test('account setup and old buttons direct admins to the panel, never to chat',async()=>{
+  for(const lang of ['fa','en']){
+    const {send,calls}=fixture();
+    await send('/language '+lang);
+    for(const key of ['/start','/help setup','add_dc_menu','add_dc_do','add_dc_linode','add_dc_aws','aws_add_all']){
+      const msg=await send(key,{button:!key.startsWith('/')});
+      assert.match(msg.text,lang==='fa'?/نفرستید/:/never send|do not send/i);
+      if(key!=='/start')assert.ok(actions(msg).includes('connect_accounts'));
+    }
+    assert(calls.every(c=>new URL(c.url).hostname==='api.telegram.org'));
+  }
+});
+
 test('first account guidance, inactive account and unavailable storage remain distinct', async()=>{
   const {env,send}=fixture();
   const first=await send('/start');
   assert.match(first.text,/مدار/);
-  assert.equal(actions(first)[0],'add_dc_menu');
-  assert.ok(actions(first).includes('help:setup'));
+  assert.deepEqual(actions(first),['connect_accounts','settings']);
   assert.ok(!actions(first).includes('create_start'));
   await env.KV.put('providers_123',JSON.stringify([provider]));
   const inactive=await send('/start');
-  assert.equal(actions(inactive)[0],'manage_dcs');
+  assert.ok(actions(inactive).includes('settings'));
+  for(const cmd of ['/accounts','/start accounts'])assert.ok(actions(await send(cmd)).includes('switch_dc_'+provider.id));
+  assert.equal(await env.KV.get('active_provider_123'),null);
   await env.KV.put('active_provider_123',provider.id);
   const active=await send('/start');
   assert.match(active.text,/Audit/);
-  for(const key of ['list_droplets','create_start','all_status','billing_menu','live_connect','settings','help:index','language']) {
+  for(const key of ['list_droplets','create_start','all_status','billing_menu','live_connect','settings']) {
     assert.ok(actions(active).includes(key),key);
   }
   await env.KV.put('providers_123','invalid');
   const unavailable=await send('/start');
   assert.match(unavailable.text,/دسترس نیست/);
-  assert.ok(!actions(unavailable).includes('add_dc_menu'));
+  assert.ok(actions(unavailable).includes('diagnostics'));
+  for(const menu of [first,inactive,active,unavailable]){
+    assert.ok(actions(menu).includes('settings'));
+    for(const key of ['manage_dcs','language','help:index','help:setup'])assert.ok(!actions(menu).includes(key));
+  }
+  const settings=await send('settings',{button:true});
+  for(const key of ['manage_dcs','language','help:index','main_menu'])assert.ok(actions(settings).includes(key));
 });
 
 test('language persists per private admin chat and updates command labels, help links and account menus', async()=>{
@@ -175,7 +195,7 @@ test('first-account menu returns through accounts and settings without provider 
   const {send,calls}=fixture();
   await send('/language '+language);
   let menu=await send('/start');
-  for(const button of ['add_dc_menu','manage_dcs','settings','main_menu']){
+  for(const button of ['settings','manage_dcs','add_dc_menu','manage_dcs','settings','main_menu']){
    assert.ok(actions(menu).includes(button),button);
    menu=await send(button,{button:true});
    assert.ok(menu?.text,button);
@@ -183,7 +203,7 @@ test('first-account menu returns through accounts and settings without provider 
    assert.ok(buttons.every(data=>Buffer.byteLength(data)<=64));
    assert.equal(new Set(buttons).size,buttons.length);
   }
-  assert.ok(actions(menu).includes('add_dc_menu'));
+  assert.deepEqual(actions(menu),['connect_accounts','settings']);
   assert.ok(calls.every(c=>c.url.startsWith('https://api.telegram.org/')));
  }
 });
@@ -389,6 +409,7 @@ test('panel access requires a matching private chat and a clean HTTPS address; t
   env.PANEL_URL='https://panel.invalid';
   for(const options of [{type:'group'},{type:null},{chat:456}]){
     assert.equal(await send('live_connect',{button:true,...options}),null);
+    assert.equal(await send('connect_accounts',{button:true,...options}),null);
     assert.equal(await send('/password',options),null);
   }
   for(const address of ['http://panel.invalid','https://fixture@panel.invalid','https://panel.invalid/?x=1','https://panel.invalid/#fragment']){
@@ -402,6 +423,11 @@ test('panel access requires a matching private chat and a clean HTTPS address; t
   assert.equal(link.origin,'https://panel.invalid');
   assert.equal(link.search,'');
   assert.match(link.hash,/^#bootstrap=[\w-]+\.[\w-]+$/);
+  const connect=await send('connect_accounts',{button:true});
+  const panel=new URL(connect.reply_markup.inline_keyboard[0][0].url);
+  assert.equal(panel.origin,'https://panel.invalid');
+  assert.equal(panel.search,'');
+  assert.match(panel.hash,/^#bootstrap=[\w-]+\.[\w-]+&accounts$/);
   assert.ok(calls.every(c=>c.redirect==='manual'));
 });
 

@@ -15,7 +15,7 @@ Miniflare pins an older version of `ws`. The override in `release/package.json` 
 Give a second reviewer the candidate hash and the source-only archive. Use fictional data. Record the exact revision and test names, severity, reproduction and outcome. Keep private findings out of public issues.
 
 - Check access boundaries for an administrator and viewer, expired login, revoked sessions and grants, a second account and a second browser. A failed access check must deny the action. Check the tests for operator requests, user preferences and unknown results.
-- Check that token prompts require saved state. Simulate message deletion failure. Check both language paths for a manual cleanup warning and ensure neither the response nor logs contain the credential.
+- In both languages, test an empty account list and old Add buttons. They should open the panel without asking for a token in chat. With synthetic credentials, check that revoked and static sessions cannot change accounts. Inspect the return link, browser storage and bot replies for accidental disclosure.
 - Check the allowlist, screenshots, dependency notices and workflow permissions. Compare the packaged files to a clean checkout. Review any intended repository history separately.
 - Confirm that a requester can submit a report privately. If GitHub reporting is unavailable, verify a separate private maintainer contact before announcing a release. See [GitHub reporting instructions](https://docs.github.com/en/code-security/security-advisories/guidance-on-reporting-and-writing-information-about-vulnerabilities/privately-reporting-a-security-vulnerability).
 

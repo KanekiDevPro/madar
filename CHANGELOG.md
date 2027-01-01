@@ -1,6 +1,18 @@
 # Changelog
 
-## 1.0.2 (unreleased)
+## 1.0.3 (unreleased)
+
+Choose **Connect first account** after `/start`. The bot opens **Accounts and sessions** in the panel. Once you save the account, select it with `/accounts`. Set `BOT_USERNAME` to show a return link. Existing accounts stay available under **Settings**, alongside language and help.
+
+- Public diagnostics return only `ok`. Update any checks that read individual settings. For details, send `/diagnostics` in a private admin chat.
+- The panel explains whose accounts a static login can see. For a new installation, `npm run setup -- --new` creates a local Worker configuration.
+
+برای اتصال اولین حساب، بعد از `/start` دکمهٔ «اتصال اولین حساب» را بزنید. کلید را در پنل ذخیره کنید و در ربات با `/accounts` حساب را فعال کنید. اگر `BOT_USERNAME` را تنظیم کنید، بعد از ذخیره دکمهٔ بازگشت به ربات هم دیده می‌شود. حساب‌ها، زبان و راهنما در تنظیمات ربات هستند.
+
+- اگر برای پایش از عیب‌یابی عمومی استفاده می‌کنید، فقط مقدار `ok` را بخوانید. برای جزئیات، مدیر می‌تواند در چت خصوصی `/diagnostics` را بزند.
+- پنل محدودهٔ دسترسی رمز ثابت را نشان می‌دهد. برای نصب تازه، دستور `npm run setup -- --new --fa` تنظیمات محلی ورکر را می‌سازد.
+
+## [v1.0.2](https://github.com/KanekiDevPro/madar/releases/tag/v1.0.2)
 
 Sign in through Telegram again after upgrading. Open **Settings → Accounts and sessions** to add an account, replace a token, encrypt older credentials or sign out other devices. The panel needs a Telegram admin session for these changes. If you sent a working credential in chat, replace it and revoke the old one.
 

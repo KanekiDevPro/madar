@@ -3,7 +3,7 @@ import {botEnglish} from './bot-i18n.js';
 // Resolve navigation before loading the active account or consuming wizard state.
 export async function handleNavigation({text,userId,chatId,messageId,env,whOrigin,execCtx},{
   showBotHelp,configureBotMenu,clearStateIfAny,getKv,sendTelegramMessage,botAccountSelection,
-  showMainMenu,trustBotCommand,showDashboard,showAuditLog,showLanguage,showDiagnostics
+  showMainMenu,showDatacentersMenu,trustBotCommand,showDashboard,showAuditLog,showLanguage,showDiagnostics
 }){
   const [head,...args]=text.trim().split(/\s+/);
   const cmd=head.split('@')[0], en=botEnglish(env);
@@ -16,6 +16,11 @@ export async function handleNavigation({text,userId,chatId,messageId,env,whOrigi
     return true;
   }
   if (cmd === '/diagnostics') { await showDiagnostics(userId,chatId,null,env); return true; }
+  if (cmd === '/accounts' || (cmd==='/start' && args.length===1 && args[0]==='accounts')) {
+    await clearStateIfAny(userId,env);
+    await showDatacentersMenu(chatId,null,userId,env,whOrigin);
+    return true;
+  }
   if (cmd === '/start') {
     const menuSetup = configureBotMenu(chatId, env);
     if (execCtx && typeof execCtx.waitUntil === 'function') execCtx.waitUntil(menuSetup);

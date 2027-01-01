@@ -187,8 +187,8 @@ function operationPanelLink(providerId,id,env,whOrigin) {
 
 function credentialHint(env,origin) {
   const en=botEnglish(env);
-  return (en?'Do not send API tokens or keys in chat. Sign in through Telegram and open Settings → Accounts in the panel. Replace any key already sent.':
-    'توکن یا کلید را در چت نفرستید. با تلگرام به پنل وارد شوید و در تنظیمات، «حساب‌ها» را باز کنید. اگر کلیدی فرستاده‌اید آن را عوض کنید.')+
+  return (en?'Do not send API tokens or keys in chat. Sign in through Telegram and open Settings → Accounts and sessions in the panel. Replace any key already sent.':
+    'توکن یا کلید را در چت نفرستید. با تلگرام به پنل وارد شوید و در تنظیمات، «حساب‌ها و نشست‌ها» را باز کنید. اگر کلیدی فرستاده‌اید آن را عوض کنید.')+
     botPanelLink('settings',null,en?'Settings':'تنظیمات',env,origin);
 }
 function botPanelLink(page,key,label,env,whOrigin,prefix=' · ') {
@@ -1505,6 +1505,9 @@ async function handleConnections(request,env) {
     } else providers.push(account);
   } else return reject(400,'INVALID_ACTION','درخواست نامعتبر است.');
   if(!await saveProviders(owner,providers,env))return conflict();
+  // The optional link carries a constant navigation hint, never a key or account ID.
+  const bot=String(env.BOT_USERNAME||'').replace(/^@/,'');
+  if(action==='add'&&/^[A-Za-z][A-Za-z0-9_]{1,28}bot$/i.test(bot))return jsonResponse({ok:true,bot});
   return jsonResponse({ok:true});
 }
 
@@ -2536,25 +2539,36 @@ async function clientIp(request) {
 // Diag stays genuinely read-only: no CONTROL_PLANE actor and no KV touch.
 // A per-isolate in-memory bucket bounds floods without breaking that
 // invariant; it intentionally does not survive isolate restarts.
-const diagBuckets = new Map();
+// Fixed windows expire in insertion order. Reclaim at most one slot per new
+// client. Never evict live counters, even when the isolate reaches capacity.
+function createDiagLimiter(capacity=1024) {
+  const buckets = new Map();
+  const windowMs = 300000;
+  const retry = remaining => authAttemptResponse({
+    reason:'rate-limit',retryAfterSeconds:Math.max(1,Math.ceil(remaining/1000))
+  });
+  return function take(key, now) {
+    const bucket = buckets.get(key);
+    if (bucket && now < bucket.until) {
+      if (bucket.n >= DIAG_LIMIT) return retry(bucket.until-now);
+      bucket.n++;
+      return null;
+    }
+    if (bucket) buckets.delete(key);
+    if (buckets.size >= capacity) {
+      const oldest=buckets.keys().next().value;
+      const remaining=buckets.get(oldest).until-now;
+      if (remaining>0) return retry(remaining);
+      buckets.delete(oldest);
+    }
+    buckets.set(key,{n:1,until:now+windowMs});
+    return null;
+  };
+}
+const takeDiagSlot=createDiagLimiter();
 async function checkDiagRateLimit(request) {
   const ip = await clientIp(request);
-  const key = await sha256Hex('diag:' + ip);
-  const now = Date.now();
-  if (diagBuckets.size > 1000) {
-    for (const [k, v] of diagBuckets) if (now - v.start > 300000) diagBuckets.delete(k);
-  }
-  const bucket = diagBuckets.get(key);
-  if (!bucket || now - bucket.start > 300000) {
-    diagBuckets.set(key, { n: 1, start: now });
-    return null;
-  }
-  bucket.n++;
-  if (bucket.n > DIAG_LIMIT) {
-    const retryAfterSeconds = Math.max(1, Math.ceil((bucket.start + 300000 - now) / 1000));
-    return authAttemptResponse({ reason: 'rate-limit', retryAfterSeconds });
-  }
-  return null;
+  return takeDiagSlot(await sha256Hex('diag:' + ip),Date.now());
 }
 async function checkApiRateLimit(request, env, principal) {
   const path = new URL(request.url).pathname;
@@ -4817,9 +4831,7 @@ export default {
         (url.pathname==='/api/action' && env[API_BODY]?.action==='snaps'));
       if(request.method!=='GET'&&!readPost) return jsonResponse({error:true,message:'دسترسی فقط‌خواندنی است.'},403);
     }
-    // /api/diag is intentionally UNauthenticated: booleans, labels and error
-    // categories only (never secrets) so a locked-out admin can still see WHY
-    // the panel cannot connect. /api/trust/diag stays as a legacy alias.
+    // Public configuration summary only. Detailed health belongs to /diagnostics.
     if(url.pathname==='/api/diag'||url.pathname==='/api/trust/diag'){
       const limited = await checkDiagRateLimit(request);
       if (limited) return limited;
@@ -5127,6 +5139,7 @@ async function processUpdateInner(update, baseEnv, execCtx, whOrigin) {
       return showLanguage(chatId,messageId,text.slice(9),env);
     }
     if(isCallback && text==='diagnostics')return showDiagnostics(userId,chatId,messageId,env);
+    if(isCallback && text==='settings')return showSettings(chatId,messageId,userId,env);
     if(isCallback && text==='main_menu'){
       await clearStateIfAny(userId,env);
       const selection=await botAccountSelection(userId,env).catch(()=>({provider:null,accountState:'unavailable'}));
@@ -5170,7 +5183,7 @@ async function processUpdateInner(update, baseEnv, execCtx, whOrigin) {
       return sendTelegramMessage(chatId,hint+(deleted?'':en?'\nDelete your message manually.':'\nپیام خود را دستی پاک کنید.'),env);
     }
     if(!isCallback&&await handleNavigation({text,userId,chatId,messageId,env,whOrigin,execCtx},{
-      showBotHelp,configureBotMenu,clearStateIfAny,getKv,sendTelegramMessage,botAccountSelection,showMainMenu,trustBotCommand,showDashboard,showAuditLog,showLanguage,showDiagnostics
+      showBotHelp,configureBotMenu,clearStateIfAny,getKv,sendTelegramMessage,botAccountSelection,showMainMenu,showDatacentersMenu,trustBotCommand,showDashboard,showAuditLog,showLanguage,showDiagnostics
     }))return;
 
     // Account lookup is only needed for a provider-bound action or wizard.
@@ -5326,7 +5339,7 @@ async function processUpdateInner(update, baseEnv, execCtx, whOrigin) {
     };
     const cbP = () => cbProvider || provider;
 
-    if (text === "live_connect") {
+    if (text === "live_connect" || text === "connect_accounts") {
       // One-time dashboard bootstrap for the Telegram-authenticated admin.
       // No provider mutation: only mints a short-lived, single-purpose token
       // delivered through this already-trusted private chat.
@@ -5348,12 +5361,11 @@ async function processUpdateInner(update, baseEnv, execCtx, whOrigin) {
       if (!boot) return editTelegramMessage(chatId, mid, (en?"❌ Unable to create a link. Check ENCRYPTION_KEY.":"❌ صدور لینک اتصال ممکن نشد (ENCRYPTION_KEY روی ورکر تنظیم نشده است؟)."), env, [[{ text: (en?"🔙 Main menu":"🔙 منوی اصلی"), callback_data: "main_menu" }]]);
       // Fragments stay in the browser and out of HTTP request URLs and access logs.
       target.pathname = target.pathname.replace(/\/+$/, '') + '/';
-      target.hash = 'bootstrap=' + boot.token + '.' + boot.seal;
+      target.hash = 'bootstrap=' + boot.token + '.' + boot.seal + (text === 'connect_accounts' ? '&accounts' : '');
       const link = target.href;
       await addAudit(userId, env, { a: 'live_bootstrap_mint', id: 'NOC-WEB', p: 'webauth' });
       return editTelegramMessage(chatId, mid, (en?"🔗 <b>Secure panel access</b>\n\nUse the button once within 30 minutes to sign in. If the link fails, send /password for a five-minute password.\n⚠️ Never forward this message. Delete it after signing in.":`🔗 <b>اتصال امن داشبورد</b>\n\nروی دکمه زیر بزنید تا بدون وارد کردن رمز وارد پنل شوید:\n\n⏳ این لینک <b>۳۰ دقیقه</b> اعتبار دارد و <b>یک‌بار مصرف</b> است (دکمه را دوبار نزنید).\n\n💡 اگر لینک کار نکرد، دستور <code>/password</code> را بفرستید و رمز ۵ دقیقه‌ای را در پنل وارد کنید.\n⚠️ آن را برای کسی فوروارد نکنید و بعد از اتصال، پیام را پاک کنید.`), env, [[{ text: (en?"🚀 Open panel":"🚀 اتصال به داشبورد"), url: link }]]);
     }
-    else if (text === "settings") await showSettings(chatId, messageId, userId, env);
     else if (text === "mon_toggle") {
       const cur = await safeKvGet(`mon_enabled_${userId}`, env);
       await safeKvPut(`mon_enabled_${userId}`, cur === '0' ? '1' : '0', env);
@@ -5368,10 +5380,15 @@ async function processUpdateInner(update, baseEnv, execCtx, whOrigin) {
     else if (text === "manage_dcs") await showDatacentersMenu(chatId, messageId, userId, env, whOrigin);
     else if (text === "add_dc_menu") await showAddDcMenu(chatId, messageId, userId, env);
     else if (text === "aws_tools") await showAwsToolsMenu(chatId, messageId, userId, env);
-    else if (text === "aws_add_all") {
+    else if (text === "aws_add_all" && awsEnvReady(env)) {
+      return editTelegramMessage(chatId,messageId,en?'Add all regions using the AWS credentials configured on this Worker?':'با کلیدهای AWS تنظیم‌شده روی ورکر همهٔ مناطق اضافه شوند؟',env,[
+        [{text:en?'Use Worker keys':'استفاده از کلیدهای ورکر',callback_data:'aws_worker_confirm'}],
+        [{text:en?'Back':'بازگشت',callback_data:'manage_dcs'}]]);
+    }
+    else if (text === "aws_worker_confirm" || text === "aws_add_all") {
       const regionAll = awsDefaultRegion(env);
       if (!awsEnvReady(env)) {
-      return editTelegramMessage(chatId, messageId, credentialHint(env,whOrigin), env, [[{text:en?'Accounts':'حساب‌ها',callback_data:'manage_dcs'}]]);
+      return editTelegramMessage(chatId, messageId, credentialHint(env,whOrigin), env, [[{text:en?'Open accounts in panel':'ورود به حساب‌ها در پنل',callback_data:'connect_accounts'}],[{text:en?'Accounts':'حساب‌ها',callback_data:'manage_dcs'}]]);
       }
       await editTelegramMessage(chatId, messageId, (en ? "⏳ Checking access…" : "⏳ در حال بررسی دسترسی .."), env, []);
       const probeAll = await ec2Query({ region: regionAll }, env, 'DescribeInstances', { 'MaxResults': '5' });
@@ -5454,19 +5471,19 @@ async function processUpdateInner(update, baseEnv, execCtx, whOrigin) {
     else if (text.startsWith("add_dc_")) {
       const type = text.substring(7);
       if (type !== 'do' && type !== 'linode' && type !== 'aws') return;
-      return editTelegramMessage(chatId, messageId, credentialHint(env,whOrigin), env, [[{text:en?'Accounts':'حساب‌ها',callback_data:'manage_dcs'}]]);
+      return editTelegramMessage(chatId, messageId, credentialHint(env,whOrigin), env, [[{text:en?'Open accounts in panel':'ورود به حساب‌ها در پنل',callback_data:'connect_accounts'}],[{text:en?'Accounts':'حساب‌ها',callback_data:'manage_dcs'}]]);
     }
     else if (tag === "aws_newdc") {
       const region = parts[1];
       if (!isValidAwsRegion(region)) return editTelegramMessage(chatId, messageId, (en ? "❌ Invalid region." : "❌ ریجن نامعتبر است."), env, [[{ text: (en ? "🔙 Back" : "🔙 بازگشت"), callback_data: "manage_dcs" }]]);
-      return editTelegramMessage(chatId, messageId, credentialHint(env,whOrigin), env, [[{text:en?'Accounts':'حساب‌ها',callback_data:'manage_dcs'}]]);
+      return editTelegramMessage(chatId, messageId, credentialHint(env,whOrigin), env, [[{text:en?'Open accounts in panel':'ورود به حساب‌ها در پنل',callback_data:'connect_accounts'}],[{text:en?'Accounts':'حساب‌ها',callback_data:'manage_dcs'}]]);
     }
     else if (tag === "aws_rot") {
       const rotTargetId = parts[1] || '';
       if (!isValidProviderId(rotTargetId)) return editTelegramMessage(chatId, messageId, (en?`❌ Invalid account ID.`:"❌ شناسه دیتاسنتر نامعتبر است."), env, [[{ text: en?"🔙 Back":"🔙 بازگشت", callback_data: "manage_dcs" }]]);
       const rotTarget = (await getProviders(userId, env)).find(p => p.id === rotTargetId && p.type === 'aws');
       if (!rotTarget) return editTelegramMessage(chatId, messageId, (en?`❌ AWS account not found.`:"❌ دیتاسنتر AWS یافت نشد."), env, [[{ text: en?"🔙 Back":"🔙 بازگشت", callback_data: "manage_dcs" }]]);
-      return editTelegramMessage(chatId, messageId, credentialHint(env,whOrigin), env, [[{text:en?'Accounts':'حساب‌ها',callback_data:'manage_dcs'}]]);
+      return editTelegramMessage(chatId, messageId, credentialHint(env,whOrigin), env, [[{text:en?'Open accounts in panel':'ورود به حساب‌ها در پنل',callback_data:'connect_accounts'}],[{text:en?'Accounts':'حساب‌ها',callback_data:'manage_dcs'}]]);
     }
     else if (tag === "aws_cancel") {
       await clearState(userId, env);
@@ -6380,7 +6397,7 @@ async function processUpdateInner(update, baseEnv, execCtx, whOrigin) {
 const { buildAwsConfirmText, awsRegionButtons } = createTelegramAwsMenu({ AWS_REGIONS, chunk2, awsFamilyFromType, AWS_FAMILIES, escapeHtml, stCount, awsPriceCaption, awsPriceText, expandBatchNames });
 const { confirmButtons, buildConfirmText, creationInvalid, ipv6Buttons, regionButtons, resolveSize, resolveImage, creationExpired, buildFamilyText, familyButtons, sizeButtons, sizeEmptyKb, buildSizeText, imageButtons } = createTelegramCreateMenu({ clearStateIfAny, editTelegramMessage, wizCb, chunk2, familyInfo, rows1, escapeHtml, familyLabel, sizeFitsRegion, sizeFamily, SIZE_PAGE_SIZE, stCount, stOk, buildAwsConfirmText, expandBatchNames });
 
-const { showSettings, showDatacentersMenu, showAddDcMenu, showAwsToolsMenu, formatDatacentersMenuText, formatSettingsText } = createTelegramSettingsMenu({ safeKvGet, editTelegramMessage, escapeHtml, getProviders, awsHealthOf, loadAwsHealth, botPanelLink, truncate });
+const { showSettings, showDatacentersMenu, showAddDcMenu, showAwsToolsMenu, formatDatacentersMenuText, formatSettingsText } = createTelegramSettingsMenu({ safeKvGet, editTelegramMessage, escapeHtml, getProviders, awsHealthOf, loadAwsHealth, botPanelLink, truncate, awsEnvReady });
 
 
 const { startDestroyConfirm, showConfirmAction, showResizeFamilyMenu, showResizeSizes, showRebuildMenu } = createTelegramActionMenu({ isValidCbProviderId, editTelegramMessage, cbExec, ACTION_NAMES, escapeHtml, cbInfo, getBasicDetails, setState, pvKey, getCatalog, availableFamilies, familyFromSlug, familyInfo, cbTag, rows1, familyLabel, awsArchOfType, sizeFamily, sizeFitsRegion, SIZE_PAGE_SIZE, awsArchLabel, chunk2 });
@@ -6950,6 +6967,7 @@ ${r.message ? escapeHtml(r.message) : ''}
 // ---------- هوک‌های تست (بدون اثر روی ران‌تایم ورکر) ----------
 // برای پوشش نگهبان ۶۴ بایتی و گلوگاه edit در worker.test.mjs
 export const __testHooks = {
+  createDiagLimiter,
   renderSingleIpText,renderBatchIpText,
   recordAccountObservation,
   runAccountReports,

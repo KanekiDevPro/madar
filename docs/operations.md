@@ -35,7 +35,7 @@ Sign in through Telegram and open **Settings → Accounts and sessions**. Enter 
 2. Verify the entry point `dist/deploy/worker.mjs` relative to `release/`, the `KV` binding and the `CONTROL_PLANE` binding to class `ControlPlane`. Review migration history before selecting a tag. Select the intended cron schedule for monitoring and cleanup. Preserve existing resources when upgrading.
 3. Set runtime configuration privately using the table below. Store secrets in the environment's secret store. Never put credentials in the public configuration, build output, screenshots or issue tracker.
 4. Follow the owner's reviewed release process from a clean, verified revision. `npm run deploy` contacts Cloudflare. It is outside local setup. Record the previous version and rollback plan before a change.
-5. Register the bot webhook for an HTTPS path outside `/api/` on that Worker, with Telegram's `secret_token` matching `WEBHOOK_SECRET`. Confirm in a private admin chat with `/health`. Check the origin and sign in with `/password`. Start with read-only provider access and compare inventory with an independently verified account before enabling changes.
+5. Register the bot webhook for an HTTPS path outside `/api/` on that Worker, with Telegram's `secret_token` matching `WEBHOOK_SECRET`. Confirm in a private admin chat with `/diagnostics`. Check the origin and sign in with `/password`. Start with read-only provider access and compare inventory with an independently verified account before enabling changes.
 
 | Runtime setting | Purpose |
 | --- | --- |

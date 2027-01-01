@@ -1,2 +1,2 @@
 // Checked against package.json before either bundle is built.
-export const MADAR_VERSION='1.0.2';
+export const MADAR_VERSION='1.0.3';

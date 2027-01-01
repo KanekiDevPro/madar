@@ -113,12 +113,13 @@ test('settings menu puts the two state toggles side by side',async()=>{
  await h.showSettings('123',9,'123',e);
  const payload=JSON.parse(calls.find(c=>String(c.url).includes('editMessageText')).body);
  const rows=payload.reply_markup.inline_keyboard;
- assert.equal(rows.length,3,'one primary action, one paired state row, one way back');
+ assert.equal(rows.length,4);
+ assert.deepEqual(rows[1].map(b=>b.callback_data),['language','help:index']);
  assert.equal(rows[0][0].callback_data,'manage_dcs');
- assert.deepEqual(rows[1].map(b=>b.callback_data),['mon_toggle','budget_cycle'],'the toggles share a row');
- assert.equal(rows[1][0].text,'⏰ مانیتورینگ: ❌');
- assert.equal(rows[1][1].text,'💵 بودجه: $50');
- assert.equal(rows[2][0].callback_data,'main_menu');
+ assert.deepEqual(rows[2].map(b=>b.callback_data),['mon_toggle','budget_cycle'],'the toggles share a row');
+ assert.equal(rows[2][0].text,'⏰ مانیتورینگ: ❌');
+ assert.equal(rows[2][1].text,'💵 بودجه: $50');
+ assert.equal(rows[3][0].callback_data,'main_menu');
  assert.ok(!rows.flat().some(b=>b.text.includes('بودجه ماهانه هر DC')),'the long label moved into the text');
  assert.match(payload.text,/💵 بودجه ماهانه هر DC: <b>\$50<\/b>/,'the full sentence is still available');
 });

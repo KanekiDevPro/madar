@@ -15,11 +15,8 @@ async function verifyConnectPassword(pwd, env) {
 }
 async function handleConnectDiag(request, env) {
   // Public diagnostics are bounded and read-only. No KV writes, probes or login histories.
-  return jsonResponse({ok:!!env.CONTROL_PLANE&&!!getKv(env)&&!!env.ENCRYPTION_KEY&&getAdminIds(env).length>0,origin:new URL(request.url).origin,
-    controlPlaneBackend:env.CONTROL_PLANE?'durable-object':null,
-    controlPlaneRoundtrip:env.CONTROL_PLANE?'configured':'not-configured',
-    encryptionKeySet:!!env.ENCRYPTION_KEY,adminConfigured:getAdminIds(env).length,
-    kvReadWrite:getKv(env)?'configured':'not-configured',codeLoginAvailable:!!env.CONTROL_PLANE});
+  const ok=!!env.CONTROL_PLANE && !!getKv(env) && !!env.ENCRYPTION_KEY && getAdminIds(env).length>0;
+  return jsonResponse({ok});
 }
 async function rememberCodeMessage(env,userId,pwd,chat,msg){
   if(!Number.isSafeInteger(msg)||msg<=0)return;

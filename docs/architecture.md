@@ -21,6 +21,6 @@ flowchart LR
 
 ## State and trust
 
-[Panel authentication](../release/src/panel-auth.js) supports static credentials and signed admin sessions. A one-time `/password` is valid for five minutes. Session lifetime is one hour and access depends on current admin membership and the revocation check. [Diagnostics](../release/src/panel-exchange.js) at `/api/diag` expose configuration indicators publicly. They do not probe provider connectivity.
+[Panel authentication](../release/src/panel-auth.js) supports static credentials and signed admin sessions. A one-time `/password` is valid for five minutes. Session lifetime is one hour and access depends on current admin membership and the revocation check. [Diagnostics](../release/src/panel-exchange.js) at `/api/diag` and `/api/trust/diag` return one boolean (`ok`) for basic configuration. Neither endpoint probes a provider or reads storage. Use `/diagnostics` in a private admin chat for details.
 
 KV holds account records and caches. [Credential handling](../release/src/security.js) uses AES-GCM for encrypted tokens and accepts legacy plaintext on read. Protect all exports. The [control plane](../release/src/control-plane.js) maintains coordinated state including receipts, locks, login controls and requests. A KV export cannot reconstruct it. Neither store provides a backup of provider disks. See [backup notes in Persian](../release/BACKUP-RESTORE.fa.md).
