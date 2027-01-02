@@ -2,17 +2,13 @@
 
 # مدار
 
-[![CI](https://github.com/KanekiDevPro/madar/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/KanekiDevPro/madar/actions/workflows/ci.yml) [![GitHub release](https://img.shields.io/github/v/release/KanekiDevPro/madar?include_prereleases&sort=semver)](https://github.com/KanekiDevPro/madar/releases) [Apache 2.0](LICENSE) · [English](README.md)
+مدار یک ربات تلگرام و پنل وب برای مدیریت سرورهای DigitalOcean، Linode و AWS EC2 است. هر دو روی یک Cloudflare Worker اجرا می‌شوند.
 
-فرض کنید از یک سرور فقط IP آن را دارید. در مدار می‌توانید پیدایش کنید، ببینید روی کدام حساب است، چقدر ترافیک مصرف کرده و آخرین بار که کسی درخواست راه‌اندازی مجدد داده چه اتفاقی افتاده.
+[نصب روی Cloudflare](#install) · [ارتقا](docs/field-guide.md#upgrade) · [راهنمای ربات](docs/operations.fa.md) · [ویدئوی پنل](docs/images/tour.mp4) · [English](README.md)
 
-مدار یک ربات تلگرام و یک پنل وب برای مدیریت سرورهای DigitalOcean، Linode و AWS EC2 است. هر دو روی یک Cloudflare Worker در حساب خودتان اجرا می‌شوند.
+## اجرای دمو
 
-[ویدئوی کوتاه معرفی](docs/images/tour.mp4) · [نصب و هزینه‌ها](docs/field-guide.md) · [فرمان‌ها و سطح دسترسی](docs/operations.fa.md) · [تغییرات نسخه‌ها](CHANGELOG.md)
-
-## نسخهٔ آزمایشی را روی کامپیوتر خودتان اجرا کنید
-
-برای شروع به Node.js نسخهٔ 22.19 یا بالاتر و npm نیاز دارید. این دستورها را از ریشهٔ پروژه اجرا کنید. شش سرور نمونه در پنل می‌بینید و لازم نیست توکن ربات یا حساب دیتاسنتر داشته باشید.
+[فایل ZIP آخرین نسخه](https://github.com/KanekiDevPro/madar/releases/latest) را بگیرید و از حالت فشرده خارج کنید. در پوشه‌ای که `release` را می‌بینید ترمینال را باز کنید. به Node.js نسخهٔ 22.19 یا بالاتر و npm نیاز دارید.
 
 ```sh
 cd release
@@ -21,11 +17,29 @@ npm ci
 npm run demo
 ```
 
-1. [پنل محلی](http://127.0.0.1:18744/) را باز کنید. «ورود به پنل» و سپس «رمز ثابت پنل» را انتخاب کنید و `local-viewer` را وارد کنید.
-2. در بخش سرورها `192.0.2.42` را جست‌وجو کنید. روی `atlas-api` در فرانکفورت بزنید تا ترافیک و سابقهٔ عملیاتش را ببینید.
-3. خارج شوید و این بار با `local-admin` وارد شوید تا امکانات مدیر را هم ببینید. برای توقف دمو در ترمینال `Ctrl+C` را بزنید.
+[پنل محلی](http://127.0.0.1:18744/) را باز کنید. «ورود به پنل» و بعد «رمز ثابت پنل» را بزنید. با `local-viewer` وارد شوید و `192.0.2.42` را جست‌وجو کنید. باید سرور `atlas-api` را ببینید.
 
-این دو رمز عمومی‌اند و فقط برای اجرای محلی ساخته شده‌اند. دمو را در دسترس شبکه نگذارید. اگر پنل بالا نیامد، [راهنمای اجرای محلی](docs/local.fa.md) را ببینید.
+برای دیدن امکانات مدیر از `local-admin` استفاده کنید. این دو رمز عمومی‌اند. دمو را فقط روی دستگاه خودتان اجرا کنید. برای توقف `Ctrl+C` را بزنید. [رفع مشکل اجرا](docs/local.fa.md)
+
+<a id="install"></a>
+
+## نصب روی Cloudflare
+
+برای نصب تازه، در BotFather یک ربات بسازید. در حساب Cloudflare یک نام تازه برای ورکر انتخاب کنید و یک فضای KV خالی بسازید. سپس در یک پوشهٔ تازه با Git شروع کنید.
+
+```sh
+git clone https://github.com/KanekiDevPro/madar.git
+cd madar/release
+npm ci
+npm run setup -- --new --fa
+```
+
+راه‌انداز فقط نام ورکر و شناسهٔ KV را می‌پرسد و `wrangler.deploy.json` را روی دستگاه شما می‌سازد. توکن ربات را اینجا وارد نکنید. برای اتصال تلگرام، [مراحل ثبت اسرار و وب‌هوک](docs/field-guide.md#install) را دنبال کنید.
+
+اگر مدار از قبل نصب است، [راهنمای ارتقا و بازگشت](docs/field-guide.md#upgrade) را بخوانید.
+
+<details>
+<summary>نمونهٔ درخواست، امکانات هر دیتاسنتر و روش ورود به سرور</summary>
 
 ## وقتی اپراتور می‌خواهد سرور را ری‌استارت کند
 
@@ -55,6 +69,8 @@ npm run demo
 
 در DigitalOcean می‌توانید کلید عمومی را در پنل وارد کنید یا از روش ورود خود دیتاسنتر استفاده کنید. اگر با نسخه‌های قبلی سرور ساخته‌اید، [راهنمای بررسی رمز قبلی](SECURITY.md) را بخوانید.
 
+</details>
+
 ## پیش از اتصال حساب
 
 زبان پیش‌فرض فارسی است. با `/language en` در ربات و دکمهٔ **EN** در پنل می‌توانید زبان را عوض کنید. چند پیام تخصصی هنوز فارسی‌اند. نام سرورها و یادداشت‌ها به همان شکلی که نوشته‌اید می‌مانند. موقعیت‌ها روی نقشه تقریبی‌اند.
@@ -62,3 +78,5 @@ npm run demo
 دمو فقط DigitalOcean را شبیه‌سازی می‌کند. برای نصب مستقل [محدودهٔ آزمون‌ها](docs/validation.md) و [راهنمای ارتقا و بازگشت](docs/field-guide.md) را بخوانید. اگر مشکل امنیتی دیدید، [خصوصی گزارش دهید](SECURITY.md).
 
 [معماری](docs/architecture.fa.md) · [مشارکت](CONTRIBUTING.md) · [برنامهٔ نسخه‌های بعد](ROADMAP.md) · [آماده‌سازی بسته](docs/release.md) · [مجوز اجزای جانبی](THIRD_PARTY_NOTICES.md)
+
+[![CI](https://github.com/KanekiDevPro/madar/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/KanekiDevPro/madar/actions/workflows/ci.yml) · [Apache 2.0](LICENSE) · [Changelog](CHANGELOG.md)

@@ -14,13 +14,14 @@ const language=()=>button('فارسی · English','language');
 
 const topics={
   setup:{
-    title:['اولین حساب','First account'],page:'overview',link:['نمای کلی حساب‌ها','Account overview'],
-    intro:['از منوی اصلی «افزودن حساب» را بزنید. سرویس ابری خود را انتخاب کنید. فقط پس از درخواست ربات، توکن یا کلید را در همین گفت‌وگوی خصوصی وارد کنید. اگر پیام حذف نشد، خودتان آن را پاک کنید.\nدر لینود و دیجیتال‌اوشن دسترسی خواندن توکن و در AWS منطقه و مجوزهای IAM را بررسی کنید. اگر پاسخ دیر شد، پیش از تکرار عملیات نتیجه را بررسی کنید.',
-      'Choose Add account from the main menu, then select your cloud provider. Enter credentials only when prompted in this private chat. Delete the message yourself if it remains visible.\nLinode or DigitalOcean · check token read access. AWS · check the region and IAM permissions. A timeout does not confirm failure.'],
+    title:['اولین حساب','First account'],page:'settings',link:['تنظیمات پنل','Panel settings'],
+    intro:['«اتصال اولین حساب» یا تنظیمات ربات ← حساب‌ها ← افزودن حساب را بزنید. کلید را فقط در پنل وب، در «حساب‌ها و نشست‌ها» وارد کنید. توکن یا کلید را در چت نفرستید. بعد از ذخیره، حساب را در ربات فعال کنید.',
+      'Choose Connect first account or Settings → Accounts → Add account. Enter the key only in Accounts and sessions in the web panel. Never send tokens or keys in chat. After saving, activate the account in the bot.'],
     examples:[
-      ['/start','مشاهده یا انتخاب حساب فعال','View or select the active account'],
+      ['/start','بازگشت به صفحهٔ اول','Return to the main menu'],
+      ['/accounts','انتخاب حساب فعال','Select the active account'],
       ['/health','بررسی اتصال پس از افزودن حساب','Check the connection after setup'],
-      ['/cancel','لغو ورود اطلاعات','Cancel credential entry']
+      ['/cancel','لغو مرحلهٔ جاری','Cancel the current step']
     ]
   },
   servers:{
@@ -135,16 +136,15 @@ function showBotHelp(chatId,messageId,topic,env,whOrigin) {
     return editTelegramMessage(chatId,messageId,text,env,[...chunk2([...buttons,diagnostics]),[about,language()],[home(env)]]);
   }
   const examples=help.examples.map(row=>'<code>'+escapeHtml(row[0])+'</code> · '+escapeHtml(row[i+1]));
-  const link=botPanelLink(help.page,null,help.link[i],env,whOrigin,'\n\n');
+  const link=topic==='setup'?'':botPanelLink(help.page,null,help.link[i],env,whOrigin,'\n\n');
   const lines=['<b>'+help.title[i]+'</b>',help.intro?.[i],examples.join('\n')].filter(Boolean);
   return editTelegramMessage(chatId,messageId,lines.join('\n\n')+link,env,
-    [[button(en?'Back to help':'بازگشت به راهنما','help:index'),home(env)]]);
+    [...(topic==='setup'?[[button(en?'Open accounts in panel':'ورود به حساب‌ها در پنل','connect_accounts')]]:[]),[button(en?'Back to help':'بازگشت به راهنما','help:index'),home(env)]]);
 }
 
 async function showMainMenu(chatId,messageId,provider,env,accountState='inactive') {
   const en=botEnglish(env);
   let text=en?'<b>Madar · Servers</b>\n\n':'<b>مدار · مدیریت سرورها</b>\n\n';
-  const manage=button(en?'🌐 Manage accounts':'🌐 حساب‌ها','manage_dcs');
   const kb=chunk2((await loadShortcuts(chatId,env)).map(key=>button(shortcuts[key][en?1:0],'quick:'+key)));
   if(provider){
     const region=provider.type==='aws'&&provider.region?' · '+escapeHtml(provider.region):'';
@@ -153,21 +153,20 @@ async function showMainMenu(chatId,messageId,provider,env,accountState='inactive
     kb.push(
       [button(en?'📋 Servers':'📋 سرورها','list_droplets'),button(en?'➕ Create server':'➕ ساخت سرور','create_start')],
       [button(en?'📊 Dashboard':'📊 وضعیت حساب‌ها','all_status'),button(en?'💰 Costs':'💰 هزینه‌ها','billing_menu')],
-      [manage,button(en?'⚙️ Settings':'⚙️ تنظیمات ربات','settings')]
     );
   }else if(accountState==='empty'){
-    text+=en?'Connect your first cloud account. Choose a provider and wait for the private credential prompt. Then use /health to check access.':'از «افزودن حساب» شروع کنید. کلید دسترسی را فقط وقتی ربات از شما خواست بفرستید. بعد با /health اتصال را بررسی کنید.';
-    kb.push([button(en?'➕ Add account':'➕ افزودن حساب','add_dc_menu')],[button(en?'Setup guide':'راهنمای اتصال','help:setup')]);
+    text+=en?'Connect your first cloud account in the web panel. Never send keys or tokens in chat.':'اولین حساب را در پنل وب متصل کنید. کلید یا توکن را در چت نفرستید.';
+    kb.push([button(en?'Connect first account':'اتصال اولین حساب','connect_accounts')]);
   }else if(accountState==='unavailable'){
     text+=en?'Account list unavailable. Check /diagnostics and retry /start.':'فهرست حساب‌ها در دسترس نیست. /diagnostics را بررسی کنید و دوباره /start را بزنید.';
     kb.push([button(en?'Diagnostics':'عیب‌یابی','diagnostics')]);
   }else{
-    text+=en?'Select an active account to see its servers.':'برای دیدن سرورها، یکی از حساب‌های موجود را فعال کنید.';
-    kb.push([manage],[button(en?'📊 Dashboard':'📊 وضعیت حساب‌ها','all_status')]);
+    text+=en?'Select an account in Settings to see its servers.':'برای دیدن سرورها، از تنظیمات ربات یک حساب را فعال کنید.';
+    kb.push([button(en?'📊 Dashboard':'📊 وضعیت حساب‌ها','all_status')]);
   }
   text+=await lastErrorNote(chatId,env);
-  if(accountState!=='unavailable')kb.push([button(en?'🔗 Open web panel':'🔗 ورود به پنل وب','live_connect')]);
-  kb.push([guide(env),language()]);
+  if(accountState!=='unavailable'&&accountState!=='empty')kb.push([button(en?'🔗 Open web panel':'🔗 ورود به پنل وب','live_connect')]);
+  kb.push([button(en?'⚙️ Settings':'⚙️ تنظیمات ربات','settings')]);
   await editTelegramMessage(chatId,messageId,text,env,kb);
 }
 

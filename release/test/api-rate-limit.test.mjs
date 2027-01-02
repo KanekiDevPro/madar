@@ -3,6 +3,29 @@ import assert from 'node:assert/strict';
 import worker,{__testHooks as h} from '../src/worker.js';
 import {environment,context,request,provider as p} from './helpers.mjs';
 
+test('public diagnostics reveal one flag and do not probe storage',async()=>{
+  const e=environment();
+  e.ADMIN_ID='123,456,789';
+  for(const path of ['/api/diag','/api/trust/diag']){
+    const response=await worker.fetch(request(path,null,''),e,context);
+    assert.deepEqual(await response.json(),{ok:true});
+  }
+  delete e.CONTROL_PLANE;
+  assert.deepEqual(await (await worker.fetch(request('/api/diag',null,''),e,context)).json(),{ok:false});
+});
+
+test('diagnostic limit keeps active clients bounded and recovers at expiry',()=>{
+  const take=h.createDiagLimiter(2);
+  for(let i=0;i<30;i++)assert.equal(take('a',0),null);
+  assert.equal(take('b',1000),null);
+  for(let i=0;i<5000;i++)assert.equal(take('new-'+i,299999).status,429);
+  assert.equal(take('a',299999).status,429);
+  assert.equal(take('b',299999),null);
+  assert.equal(take('c',300000),null);
+  assert.equal(take('d',300000).headers.get('Retry-After'),'1');
+  assert.equal(take('d',301000),null);
+});
+
 test('the public diag endpoint is rate limited per IP with 429 and Retry-After', async () => {
   const e = environment();
   await e.KV.put('providers_123', JSON.stringify([p]));

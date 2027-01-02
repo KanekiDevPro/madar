@@ -2,6 +2,18 @@
 
 [شروع محلی](start.md) · [Operations](operations.md) · [محدودهٔ نقش‌ها](operations.fa.md) · [آزمون قبل از انتشار](validation.md)
 
+<a id="install"></a>
+
+## First install
+
+For a new Worker, start with the [README commands](../README.md#install). The wizard creates `release/wrangler.deploy.json` without contacting Cloudflare. It sets the first migration tag to `v1` and leaves scheduled work off. It cannot tell whether a Worker name or a KV namespace is already in use. [Upgrading an existing installation?](#upgrade)
+
+1. From `release/`, run `npm run setup -- --installed --config wrangler.deploy.json`. Compare the Worker name and KV ID with the empty namespace in your Cloudflare account. The expected bindings are `KV` and `CONTROL_PLANE` (SQLite class `ControlPlane`).
+2. When you are ready to put the new Worker online, review [costs](#capacity-and-costs) and confirm the target account. Sign in with `npx wrangler login` and run `npm run deploy` from a clean Git checkout. This step uploads the Worker. Keep the HTTPS address Wrangler prints.
+3. In the Worker's private settings, save `BOT_TOKEN`, a separate `WEBHOOK_SECRET` (for example, 32 random bytes encoded as hex) and a separate random `ENCRYPTION_KEY` as secrets. Keep a recovery copy of the encryption key. Set `ADMIN_ID` to your numeric Telegram ID, `APP_ORIGIN` to the HTTPS origin and `PANEL_URL` to the same address with a trailing slash. To show a return link, set `BOT_USERNAME` to the public username assigned to this bot by BotFather. Static passwords are optional.
+4. Use [setWebhook](https://core.telegram.org/bots/api#setwebhook) from a trusted private client. Use your Worker’s HTTPS address outside `/api/`, the same `WEBHOOK_SECRET` as `secret_token` and enable `message` and `callback_query`. Keep the bot token out of logs. Check [getWebhookInfo](https://core.telegram.org/bots/api#getwebhookinfo) for delivery errors.
+5. In a private admin chat send `/diagnostics`, then `/start`. Choose **Connect first account**, check the panel address and enter a read-only token in **Accounts and sessions**. Return to the bot with `/accounts` and select the account. Missing scheduled runs are expected until you configure cron.
+
 <div lang="fa" dir="rtl">
 
 ## اولین اتصال مستقل
@@ -24,8 +36,8 @@ flowchart LR
 <div lang="fa" dir="rtl">
 
 1. در [BotFather](https://t.me/BotFather) فرمان `/newbot` را بزنید، نام و شناسهٔ یکتا بدهید. توکن را فقط در محل امن نگه دارید. برای نصب آزمایشی، ربات مجزا بسازید. هر ربات در یک زمان فقط یک وب‌هوک فعال دارد.
-2. در Workers & Pages نام مجزایی انتخاب کنید. یک فضای KV خالی با نام اتصال `KV` اختصاص دهید. کلاس `ControlPlane` متعلق به همین ورکر است. در نصب تازه برای ساخت فضای SQLite از الگوی [wrangler.jsonc](../release/wrangler.jsonc) و یک برچسب مهاجرت یکتا استفاده کنید. در محیط آزمایشی `crons` را آرایهٔ خالی بگذارید و R2 را متصل نکنید.
-3. از پوشهٔ `release` با دستور زیر تنظیم خصوصی را پیش از هرگونه انتشار بررسی کنید. اسکریپت فقط ساختار را می‌خواند. کد، دسترسی و منابع ابری را مالک نصب جداگانه تأیید می‌کند.
+2. در Cloudflare یک نام آزاد برای ورکر انتخاب کنید و یک فضای KV خالی بسازید. [دستورهای نصب تازه](../README.fa.md#install) را اجرا کنید. راه‌انداز فایل محلی `wrangler.deploy.json` را می‌سازد. بررسی کنید که `KV` به همان فضای خالی و `CONTROL_PLANE` به کلاس `ControlPlane` وصل باشد. در نصب تازه زمان‌بندی خاموش است.
+3. در پوشهٔ `release` دستور زیر را اجرا کنید و نام ورکر و شناسهٔ KV را با حساب خودتان تطبیق دهید.
 
 </div>
 
@@ -48,8 +60,12 @@ sequenceDiagram
 
 <div lang="fa" dir="rtl">
 
-4. پس از نصب مجاز، از یک کلاینت خصوصی با [setWebhook](https://core.telegram.org/bots/api#setwebhook) استفاده کنید. پارامتر `url` را نشانی HTTPS همان ورکر در مسیری خارج از `/api/` و `secret_token` را برابر مقدار `WEBHOOK_SECRET` بگذارید. پیام و دکمه به `message` و `callback_query` نیاز دارند. توکن ربات در مسیر API تلگرام قرار می‌گیرد. ثبت URL در لاگ و ارسال تصویر آن را غیرفعال کنید. به‌روزرسانی‌های معوق را پاک نکنید.
-5. با [getWebhookInfo](https://core.telegram.org/bots/api#getwebhookinfo) نشانی، خطای اخیر و روند صف را بررسی کنید. سپس در گفت‌وگوی خصوصی مدیر `/about` و `/diagnostics` را بزنید. با زمان‌بندی خالی نبود اجرای اخیر طبیعی است. `/health` به حساب‌های متصل مراجعه می‌کند. آن را برای بررسی صرف ورکر به کار نبرید.
+4. پس از بررسی هزینه و حساب مقصد، برای انتشار واقعی ورکر تازه در پوشهٔ `release` ابتدا `npx wrangler login` و سپس `npm run deploy` را اجرا کنید. در تنظیمات ورکر، `BOT_TOKEN`، `WEBHOOK_SECRET` و `ENCRYPTION_KEY` را جداگانه به‌عنوان Secret ذخیره کنید. از کلید رمزگذاری نسخهٔ امن بگیرید. `ADMIN_ID` شناسهٔ عددی مدیر تلگرام است. `APP_ORIGIN` نشانی HTTPS ورکر و `PANEL_URL` همان نشانی با `/` در پایان است. برای دکمهٔ بازگشت، نام کاربری همین ربات را بدون `@` در `BOT_USERNAME` بنویسید.
+
+5. از یک کلاینت خصوصی با [setWebhook](https://core.telegram.org/bots/api#setwebhook) استفاده کنید. پارامتر `url` را نشانی HTTPS همان ورکر در مسیری خارج از `/api/` و `secret_token` را برابر مقدار `WEBHOOK_SECRET` بگذارید. پیام و دکمه به `message` و `callback_query` نیاز دارند. توکن ربات در مسیر API تلگرام قرار می‌گیرد. ثبت URL در لاگ و ارسال تصویر آن را غیرفعال کنید. به‌روزرسانی‌های معوق را پاک نکنید.
+6. با [getWebhookInfo](https://core.telegram.org/bots/api#getwebhookinfo) نشانی، خطای اخیر و روند صف را بررسی کنید. سپس در گفت‌وگوی خصوصی مدیر `/about` و `/diagnostics` را بزنید. با زمان‌بندی خالی نبود اجرای اخیر طبیعی است. `/health` به حساب‌های متصل مراجعه می‌کند. آن را برای بررسی صرف ورکر به کار نبرید.
+
+7. در ربات `/start` و «اتصال اولین حساب» را بزنید. دامنهٔ پنل را بررسی کنید، کلید محدود را در «حساب‌ها و نشست‌ها» ثبت کنید و با `/accounts` در ربات حساب را فعال کنید.
 
 </div>
 
@@ -62,6 +78,7 @@ The demo needs no secrets. Examples in [the environment reference](../release/.e
 | `KV`, `CONTROL_PLANE` | Required isolated resources. Keep IDs and class history per installation. |
 | `ADMIN_ID` / `ADMINS` | Numeric administrator IDs, comma separated. The latter is a fallback. The first ID owns static dashboard login. |
 | `BOT_TOKEN`, `WEBHOOK_SECRET` | Private values for outgoing and incoming Telegram requests. Use distinct secrets. |
+| `BOT_USERNAME` | Optional public handle of your own bot, without `@`. Enables the return link after adding an account. If omitted, use `/accounts` in the bot. |
 | `ENCRYPTION_KEY` | Independent high-entropy secret. Keep a protected recovery copy separate from exports. |
 | `APP_ORIGIN`, `PANEL_URL` / `DASHBOARD_URL` | Set canonical HTTPS origin and matching panel URL. The last option is a fallback. |
 | `DASHBOARD_PASSWORD`, `DASHBOARD_READONLY_PASSWORD` | Optional static credentials. Keep distinct and omit when unused. |
@@ -92,6 +109,8 @@ Start with an empty test account. Confirm the exact endpoint grants in the linke
 [Workers](https://developers.cloudflare.com/workers/platform/pricing/) chargeable dimensions include requests and CPU. Review [Durable Objects](https://developers.cloudflare.com/durable-objects/platform/pricing/), [KV](https://developers.cloudflare.com/kv/platform/pricing/) reads, writes and storage separately. An optional [R2 archive](https://developers.cloudflare.com/r2/pricing/) adds storage and operations. Provider instances, disks, snapshots, IPs and egress may continue billing independently. Budget alerts do not cap charges.
 
 At one scheduled run every 3 minutes, a 30-day period contains 14,400 scheduled starts. Multiply by measured reads, writes and provider calls per run, then add panel and Telegram traffic. Compare against current account allowances before enabling a schedule. A trigger count alone cannot predict cost.
+
+<a id="upgrade"></a>
 
 ## Code-only upgrade and rollback · ارتقا و بازگشت
 

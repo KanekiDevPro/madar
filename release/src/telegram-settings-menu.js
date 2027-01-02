@@ -1,6 +1,6 @@
 import {botEnglish} from './bot-i18n.js';
 
-export function createTelegramSettingsMenu({ safeKvGet, editTelegramMessage, escapeHtml, getProviders, awsHealthOf, loadAwsHealth, botPanelLink, truncate }){
+export function createTelegramSettingsMenu({ safeKvGet, editTelegramMessage, escapeHtml, getProviders, awsHealthOf, loadAwsHealth, botPanelLink, truncate, awsEnvReady }){
 // ---------- منوها ----------
 // Settings text. What the bot does is state, not a fixed brochure: with
 // monitoring ❌ the old paragraph still said it checks every 3 minutes and
@@ -30,7 +30,8 @@ async function showSettings(chatId, messageId, userId, env) {
   // only, because Telegram wraps a long label across two lines and the pair
   // then stops reading as a pair. The full sentences live in the message text.
   const kb = [
-    [{ text: en?"🌐 Manage accounts":"🌐 مدیریت دیتاسنترها", callback_data: "manage_dcs" }],
+    [{ text: en?"🌐 Accounts":"🌐 حساب‌ها", callback_data: "manage_dcs" }],
+    [{text:en?'Language':'زبان',callback_data:'language'},{text:en?'Help':'راهنما',callback_data:'help:index'}],
     [
       { text: `⏰ ${en?'Monitoring':'مانیتورینگ'}: ${monOn ? '✅' : '❌'}`, callback_data: "mon_toggle" },
       { text: `💵 ${en?'Budget':'بودجه'}: ${budgetVal === 0 ? (en?'Off':'خاموش') : '$' + budgetVal}`, callback_data: "budget_cycle" }
@@ -97,7 +98,7 @@ async function showDatacentersMenu(chatId, messageId, userId, env, whOrigin) {
     kb.push([{ text: `${flag}${truncate(p.name, 26)}`, callback_data: `switch_dc_${p.id}` }, { text: "🗑", callback_data: `del_dc_ask_${p.id}` }]);
   });
   // هر صفحه فقط یک کار: لیست دیتاسنترها صفحهٔ اصلی است؛ افزودن و ابزار AWS زیرمنوهای خودشان را دارند.
-  kb.push([{ text: en?"➕ Add account":"➕ افزودن دیتاسنتر", callback_data: "add_dc_menu" }]);
+  kb.push([{ text: en?"➕ Add account":"➕ افزودن حساب", callback_data: "add_dc_menu" }]);
   if (awsDcs.length) kb.push([{ text: en?"🔧 AWS tools":"🔧 ابزار AWS", callback_data: "aws_tools" }]);
   kb.push([{ text: en?"🔙 Back":"🔙 بازگشت", callback_data: "settings" }]);
   await editTelegramMessage(chatId, messageId, text, env, kb);
@@ -107,17 +108,19 @@ async function showDatacentersMenu(chatId, messageId, userId, env, whOrigin) {
 async function showAddDcMenu(chatId, messageId, userId, env) {
   const en=botEnglish(env);
   const kb = [
-    [{ text: "➕ DigitalOcean", callback_data: "add_dc_do" }, { text: "➕ Linode", callback_data: "add_dc_linode" }],
-    [{ text: "➕ AWS (EC2)", callback_data: "add_dc_aws" }, { text: en?"🌍 AWS all regions":"🌍 AWS همه ریجن‌ها", callback_data: "aws_add_all" }],
-    [{ text: en?"🔙 Back":"🔙 بازگشت", callback_data: "manage_dcs" }],
+    [{text:en?'Open accounts in panel':'ورود به حساب‌ها در پنل',callback_data:'connect_accounts'}],
+    ...(awsEnvReady(env)?[[{text:en?'Use Worker AWS keys (all regions)':'همهٔ مناطق AWS با کلید ورکر',callback_data:'aws_add_all'}]]:[]),
+    [{text:en?'Back':'بازگشت',callback_data:'manage_dcs'}]
   ];
-  await editTelegramMessage(chatId, messageId, en?"➕ <b>Add account</b>\n\nSelect a provider. Wait for the prompt before sending credentials in this private chat. Credentials are stored encrypted in KV.":"➕ <b>افزودن دیتاسنتر</b>\n\nابری مطابق دلخواه انتخاب کنید؛ توکن/کلید فقط همین‌جا خوانده می‌شود و رمزنگاری‌شده در KV ذخیره می‌گردد.", env, kb);
+  await editTelegramMessage(chatId,messageId,en?
+    '➕ <b>Add account</b>\n\nEnter credentials only in the web panel under Settings → Accounts and sessions. Never send keys or tokens in chat.':
+    '➕ <b>افزودن حساب</b>\n\nکلید را فقط در پنل وب، در تنظیمات ← حساب‌ها و نشست‌ها وارد کنید. کلید یا توکن را در چت نفرستید.',env,kb);
 }
 
 async function showAwsToolsMenu(chatId, messageId, userId, env) {
   const en=botEnglish(env);
   const providers = await getProviders(userId, env);
-  if (!providers.some(p => p.type === 'aws')) return editTelegramMessage(chatId, messageId, en?"ℹ️ No AWS accounts connected.":"ℹ️ هیچ دیتاسنتر AWS متصل نیست.", env, [[{ text: en?"➕ Add account":"➕ افزودن دیتاسنتر", callback_data: "add_dc_menu" }], [{ text: en?"🔙 Back":"🔙 بازگشت", callback_data: "manage_dcs" }]]);
+  if (!providers.some(p => p.type === 'aws')) return editTelegramMessage(chatId, messageId, en?"ℹ️ No AWS accounts connected.":"ℹ️ هیچ دیتاسنتر AWS متصل نیست.", env, [[{ text: en?"➕ Add account":"➕ افزودن حساب", callback_data: "add_dc_menu" }], [{ text: en?"🔙 Back":"🔙 بازگشت", callback_data: "manage_dcs" }]]);
   const kb = [
     [{ text: en?"🩺 Check keys":"🩺 بررسی سلامت کلیدها", callback_data: "aws_health" }],
     [{ text: en?"🔑 Rotate key":"🔑 چرخش کلید", callback_data: "aws_rotate_pick" }],

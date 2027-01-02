@@ -1,6 +1,6 @@
 # Roadmap
 
-## Before 1.0
+## Release checks
 
 - Have a second maintainer trace an operator request from grant to revocation and check that restoring a backup cannot bring back an old grant without review.
 - Repeat the local recovery drill in a separate disposable installation. Record which receipts, locks and settings survive a restart.

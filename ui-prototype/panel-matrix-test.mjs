@@ -121,7 +121,7 @@ async function installFixture(context, inventory = servers) {
         return reply({ok:true,revision:'a'.repeat(64),legacy:1,sessions:[{created:Date.now(),current:true,expires:Date.now()+60000}],accounts:[{id:'dc_local',name:'Demo',type:'do'}],regions:['us-east-1']});
       case 'POST /api/connections/update':
         if(key!==bootstrapSession)return reject('expected Telegram sign-in');
-        return reply({ok:true});
+        return reply(body.action==='add'?{ok:true,bot:'fixture_bot'}:{ok:true});
       case 'GET /api/favorites':
         if (key !== bootstrapSession) return reject('favorites require the Telegram fixture session');
         return reply({ ok: true, items: [] });
@@ -313,6 +313,10 @@ async function responsive(page, fixture, width) {
       if (name === 'traffic') await pageContent(page).getByText(providers[0].name, { exact: true }).first().waitFor();
       if (name === 'billing') await pageContent(page).getByText('12.34 USD', { exact: true }).waitFor();
       await checkLayout(page, `${theme} ${name}`);
+      if(name==='settings'){
+        assert.match(await page.locator('[data-session-scope]').innerText(),/رمز ثابت|static password/i);
+        assert.equal(await page.locator('[data-action=account-security]').count(),0);
+      }
       if(name==='overview')await checkCards(page,role);
       if (name === 'servers') {
         await serverLink(page, 'matrix-second').click();
@@ -406,6 +410,25 @@ async function viewerReadsAndErrors(page, fixture) {
   assert.equal(await newServerButton(page).isDisabled(), true);
   assert.equal(actionRequests(fixture).length, 0);
   await checkNoCredentialPersistence(page);
+}
+
+async function firstConnection(page,fixture) {
+  await page.goto(origin+'/#bootstrap='+bootstrapInput+'&accounts');
+  const dialog=page.locator('dialog[open]:has(#security-body)');
+  await dialog.locator('[name=token]').waitFor();
+  assert.equal(new URL(page.url()).hash,'#settings');
+  assert.match(await page.locator('[data-session-scope]').innerText(),/تلگرام|Telegram/);
+  const token='private-fixture-only';
+  await dialog.locator('[name=token]').fill(token);
+  await dialog.locator('form button').click();
+  const link=dialog.locator('a[href^="https://t.me/"]');
+  await link.waitFor();
+  assert.equal(await link.getAttribute('href'),'https://t.me/fixture_bot?start=accounts');
+  assert.equal(await dialog.locator('[name=token]').inputValue(),'');
+  assert.equal(fixture.requests.filter(r=>r.path==='/api/connections/update').length,1);
+  await checkNoCredentialPersistence(page,[bootstrapInput,bootstrapSession,token]);
+  await page.keyboard.press('Escape');
+  await dialog.waitFor({state:'detached'});
 }
 
 async function accountSecurity(page,fixture) {
@@ -570,6 +593,7 @@ async function runEngine(engine) {
     for(const width of [320,640])await run('first-visit-reopen',width,firstVisit,[]);
     for (const width of widths) await run('responsive-light-dark', width, responsive);
     await run('viewer-reads-keyboard-errors', 390, viewerReadsAndErrors);
+    await run('first-account-return',390,firstConnection);
     await run('mobile-accounts-and-sessions',390,accountSecurity);
     await run('admin-bootstrap-cancel-idempotency', 1440, adminOperationsAndBootstrap);
     if (fleetSize) {

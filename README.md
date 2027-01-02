@@ -2,17 +2,13 @@
 
 # Madar
 
-[![CI](https://github.com/KanekiDevPro/madar/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/KanekiDevPro/madar/actions/workflows/ci.yml) [![GitHub release](https://img.shields.io/github/v/release/KanekiDevPro/madar?include_prereleases&sort=semver)](https://github.com/KanekiDevPro/madar/releases) [Apache 2.0](LICENSE) · [فارسی](README.fa.md)
+Madar is a Telegram bot and web panel for DigitalOcean, Linode and AWS EC2. Both run on a single Cloudflare Worker in your account.
 
-Madar is a self-hosted Telegram bot and web panel for managing servers across DigitalOcean, Linode and AWS EC2. Both run on one Cloudflare Worker.
+[Install on Cloudflare](#install) · [Upgrade](docs/field-guide.md#upgrade) · [Bot commands](docs/operations.md) · [Watch the demo](docs/images/tour.mp4) · [فارسی](README.fa.md)
 
-Have an IP address but can’t remember which account it belongs to? Search for it in the panel. Open the server to see its region, traffic and the receipt from its last reboot.
+## Local demo
 
-[Watch the walkthrough](docs/images/tour.mp4) · [Installation and costs](docs/field-guide.md) · [Bot commands and permissions](docs/operations.md) · [Changelog](CHANGELOG.md)
-
-## Try it locally
-
-You need Node.js 22.19 or later and npm. Start at the root of the checkout. The demo uses six fictional servers and runs without a Telegram token or a cloud account.
+Unpack the [latest source ZIP](https://github.com/KanekiDevPro/madar/releases/latest) and open a terminal in the folder that contains `release`. You’ll need Node.js 22.19 or newer and npm. The demo runs with six fictional servers. No account or bot token required.
 
 ```sh
 cd release
@@ -21,11 +17,29 @@ npm ci
 npm run demo
 ```
 
-1. Open [127.0.0.1:18744](http://127.0.0.1:18744/), switch to **EN**, sign in with **Panel password** and enter `local-viewer`.
-2. Search for `192.0.2.42`. You should see `atlas-api` in Frankfurt. Open it to see its traffic and operation history.
-3. Sign out and try `local-admin` to see which controls become available. Keep the demo on localhost. Press **Ctrl+C** in the terminal to stop it.
+Open [the local panel](http://127.0.0.1:18744/), switch to **EN** and choose **Panel password**. Sign in with `local-viewer` and search for `192.0.2.42`. You should see `atlas-api` in Frankfurt.
 
-Both passwords are public demo values. Choose your own credentials for a separate installation. If the preview fails to start, see [local setup](docs/local.md).
+Use `local-admin` to try the admin controls. Both passwords are public. Keep the demo on localhost and stop it with **Ctrl+C**. [Troubleshooting](docs/local.md)
+
+<a id="install"></a>
+
+## Install on Cloudflare
+
+For a new installation, create a bot with BotFather, pick an unused Worker name and create an empty KV namespace in Cloudflare. Start in a separate directory with Git.
+
+```sh
+git clone https://github.com/KanekiDevPro/madar.git
+cd madar/release
+npm ci
+npm run setup -- --new
+```
+
+The wizard asks for the Worker name and KV ID, then writes a local `wrangler.deploy.json`. Keep your bot token out of the terminal. Follow [the remaining steps](docs/field-guide.md#install) to configure secrets and the Telegram webhook.
+
+Already running Madar? Use the [upgrade and rollback guide](docs/field-guide.md#upgrade).
+
+<details>
+<summary>Operator example, provider support and SSH access</summary>
 
 ## When someone asks for a reboot
 
@@ -53,6 +67,8 @@ For Linode, save your **public SSH key** in the panel before creating a server i
 
 DigitalOcean handles initial access. You can add a public SSH key in the panel. If you used an older version, [check whether you need to change a password](SECURITY.md).
 
+</details>
+
 ## Known limits
 
 Persian is the default. Use `/language en` in the bot or **EN** in the panel. A few provider prompts and validation errors still appear in Persian. Names and operator notes stay as entered. The map shows approximate locations.
@@ -60,3 +76,5 @@ Persian is the default. Use `/language en` in the bot or **EN** in the panel. A 
 The demo only simulates DigitalOcean. See [what the tests cover](docs/validation.md) and [upgrade and rollback notes](docs/field-guide.md) before connecting an account. For a reported problem, [contact the maintainer privately if it involves security](SECURITY.md).
 
 [Architecture](docs/architecture.md) · [Contributing](CONTRIBUTING.md) · [Roadmap](ROADMAP.md) · [Release checks](docs/release.md) · [Third-party notices](THIRD_PARTY_NOTICES.md)
+
+[![CI](https://github.com/KanekiDevPro/madar/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/KanekiDevPro/madar/actions/workflows/ci.yml) · [Apache 2.0](LICENSE) · [Changelog](CHANGELOG.md)

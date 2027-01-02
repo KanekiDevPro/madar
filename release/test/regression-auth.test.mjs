@@ -183,8 +183,10 @@ test('token setup verifies both identities and never returns credential material
     return Response.json({account:{uuid:auth.endsWith('token-alpha')?'acct-one':identity}});
   });
   const fresh=await (await fetchList()).json();
+  e.BOT_USERNAME='@fixture_bot';
   const created=await update({action:'add',type:'do',revision:fresh.revision,token:'fixture-token-alpha'});
-  assert.equal(created.status,200,await created.text());
+  assert.equal(created.status,200);
+  assert.deepEqual(await created.json(),{ok:true,bot:'fixture_bot'});
   const after=await (await fetchList()).json();
   assert.equal(after.accounts.length,1);
   assert(!JSON.stringify(after).includes('token-alpha'));

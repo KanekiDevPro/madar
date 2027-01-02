@@ -409,11 +409,21 @@ async function openAccountSecurity(){
     area.replaceChildren();
     note.textContent=t('در حال بررسی…','Verifying…');
     try{
-      await client.request('/api/connections/update',{method:'POST',body:{...values,action,revision}});
+      const saved=await client.request('/api/connections/update',{method:'POST',body:{...values,action,revision}});
       if(!valid())return;
       if(action==='all'){modal.close();client.reset();expire();return;}
       await loadAccounts();
-      if(valid())toast(t('تغییر ثبت شد.','Saved.'));
+      if(!valid())return;
+      if(action==='add'){
+        note.textContent=t('حساب ذخیره شد. در ربات /accounts را بزنید و حساب تازه را برای فعال‌سازی انتخاب کنید.','Account saved. Send /accounts in the bot and select the new account to activate it.');
+        if(typeof saved.bot==='string'&&/^[A-Za-z][A-Za-z0-9_]{1,28}bot$/i.test(saved.bot)){
+          const link=document.createElement('a');
+          link.href='https://t.me/'+saved.bot+'?start=accounts';
+          link.rel='noopener noreferrer';link.target='_blank';link.className='btn small';
+          link.textContent=t('فعال‌کردن در ربات','Activate in bot');
+          note.append(' ',link);
+        }
+      }else toast(t('تغییر ثبت شد.','Saved.'));
     }catch(err){
       if(!valid())return;
       await loadAccounts();
@@ -431,6 +441,12 @@ async function openAccountSecurity(){
   await loadAccounts();
 }
 
+function sessionScope(){
+  const en=document.documentElement.lang==='en';
+  if(client.telegramSession)return en?'Telegram session · Your accounts and sessions':'نشست تلگرام · حساب‌ها و نشست‌های شما';
+  return en?'Both static passwords use the first administrator’s accounts. Viewers may see multiple accounts. Signing out does not invalidate the password.':'رمز ثابت، چه برای مدیر و چه برای مشاهده‌گر، به حساب‌های اولین مدیر پنل مربوط است. مشاهده‌گر می‌تواند اطلاعات چند حساب را بخواند. خروج، رمز را باطل نمی‌کند.';
+}
+
 function settingsPage() {
   return `<div class="settings-grid"><section class="panel settings-panel"><h2>نمایش</h2>
     <div class="setting-row"><span>تم تیره</span><input type="checkbox" class="toggle" data-setting="theme" aria-label="تم تیره" ${state.dark?'checked':''}></div>
@@ -440,8 +456,9 @@ function settingsPage() {
     <button class="btn small" data-action="prefs-reset-open" ${state.prefsStatus!=='ready'||state.prefsSaving||!state.prefsUpdatedAt?'disabled':''}>بازگرداندن به پیش‌فرض</button></div></div></section>
     <section class="panel settings-panel"><h2>حساب و نشست</h2><div class="setting-row"><span>نسخهٔ مدار</span><bdi dir="ltr" data-app-version translate="no">v${MADAR_VERSION}</bdi></div><div class="setting-row"><span>نقش</span>
     <strong>${client.role==='admin'?'مدیر':'فقط‌خواندنی'}</strong></div>
+    <p class="help-text" data-session-scope>${sessionScope()}</p>
     <p class="help-text">با بارگذاری دوبارهٔ صفحه، ورود مجدد لازم است.</p>
-    <div class="row settings-actions"><button class="btn" data-action="logout">خروج و ابطال نشست</button>
+    <div class="row settings-actions"><button class="btn" data-action="logout">${client.telegramSession?'خروج و ابطال نشست':'خروج محلی'}</button>
       <button class="btn small" data-action="diag">تشخیص پیکربندی</button></div>${client.telegramSession?'<button class="btn" data-action="account-security">'+(document.documentElement.lang==='en'?'Accounts and sessions':'حساب‌ها و نشست‌ها')+'</button>':''}${installPanel()}</section>${connectionsPanel()}${client.role==='admin'?
         operatorCenter(operatorAccess,state.providers,state.servers,esc)+templateList(workspace.templates,esc)+keyPanel()+rulePanel()+reportSettings(accountReports,esc):''}<details class="panel settings-panel terms">
           <summary>راهنمای اصطلاحات پنل</summary>
@@ -947,7 +964,7 @@ function showLogin(){
     const otp=mode.value==='password';
     input.maxLength=otp?64:2048;
     input.autocomplete=otp?'one-time-code':'current-password';
-    el('auth-help').innerHTML=otp?'کد را با فرمان <bdi dir="ltr">/password</bdi> از ربات بگیرید.':'رمز پنل مدیر یا مشاهده‌گر را فقط اینجا وارد کنید.';
+    el('auth-help').innerHTML=otp?'کد را با فرمان <bdi dir="ltr">/password</bdi> از ربات بگیرید.':'رمز ثابت، چه برای مدیر و چه برای مشاهده‌گر، به حساب‌های اولین مدیر پنل مربوط است. مشاهده‌گر می‌تواند اطلاعات چند حساب را بخواند. خروج، رمز را باطل نمی‌کند.';
   });
   owner.showModal();
   mode.focus();
@@ -1735,12 +1752,13 @@ window.addEventListener('popstate',()=>{if(location.hash!=='#main')syncPanelRout
 document.addEventListener('visibilitychange',expireAtDeadline);
 // Capture only the existing one-time bootstrap parameter and remove it before any API call.
 const initialUrl=new URL(location.href);
+const connectAccounts=initialUrl.hash.startsWith('#bootstrap=') && initialUrl.hash.endsWith('&accounts');
 let bootstrap=initialUrl.hash.startsWith('#bootstrap=')
-  ? initialUrl.hash.slice('#bootstrap='.length)
+  ? initialUrl.hash.slice('#bootstrap='.length,connectAccounts?-'&accounts'.length:undefined)
   : initialUrl.searchParams.get('bootstrap');
 initialUrl.searchParams.delete('bootstrap');initialUrl.searchParams.delete('key');
 const entryRoute=panelRoute();
-initialUrl.hash=entryRoute.key ? entryRoute.page+'/'+encodeURIComponent(entryRoute.key)
+initialUrl.hash=connectAccounts ? 'settings' : entryRoute.key ? entryRoute.page+'/'+encodeURIComponent(entryRoute.key)
   : navItems.some(([id])=>initialUrl.hash==='#'+id) ? initialUrl.hash : '';
 if(initialUrl.href!==location.href)history.replaceState(null,'',initialUrl.pathname+initialUrl.search+initialUrl.hash);
 installPanelLocale();
@@ -1763,7 +1781,7 @@ window.addEventListener('pagehide',()=>{
   client.reset();state.authBusy=false;botEntryPending=false;clearPrivate();render();
 });
 if(bootstrap){const stamp=state.session;const exchange=client.bootstrap({bootstrap});bootstrap=null;
-exchange.then(meta=>{if(stamp!==state.session)return;botEntryPending=false;state.authBusy=false;state.expiresAt=meta.expiresAt||null;if(state.expiresAt!=null)expiryTimer=setTimeout(()=>{client.reset();expire();},Math.max(0,state.expiresAt-Date.now()));syncPanelRoute(false);render();void refresh();}).catch(()=>{if(stamp!==state.session)return;botEntryPending=false;state.authBusy=false;client.reset();clearPrivate();render();toast('لینک اتصال تأیید نشد؛ لینک یا رمز تازه از ربات بگیرید.');});}
+exchange.then(meta=>{if(stamp!==state.session)return;botEntryPending=false;state.authBusy=false;state.expiresAt=meta.expiresAt||null;if(state.expiresAt!=null)expiryTimer=setTimeout(()=>{client.reset();expire();},Math.max(0,state.expiresAt-Date.now()));syncPanelRoute(false);render();if(connectAccounts)void openAccountSecurity();void refresh();}).catch(()=>{if(stamp!==state.session)return;botEntryPending=false;state.authBusy=false;client.reset();clearPrivate();render();toast('لینک اتصال تأیید نشد؛ لینک یا رمز تازه از ربات بگیرید.');});}
 
 document.addEventListener('input',async event=>{
   const input=event.target;

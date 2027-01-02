@@ -53,15 +53,16 @@ flowchart TD
 
 ۳. برای نصب تازه فضای KV مستقل ایجاد و شناسهٔ آن را در اتصال `KV` ثبت کنید. اتصال `CONTROL_PLANE` به کلاس `ControlPlane` اشاره می‌کند. برای اولین نصب، کلاس SQLite با برچسب مهاجرت تازه در پیکربندی تعریف می‌شود. در ارتقا هرگز تاریخچه را از الگوی نصب تازه نسازید.
 
-۴. برای نصب تازه از روی `wrangler.jsonc` یک فایل خصوصی `wrangler.deploy.json` بسازید. نام ورکر، شناسهٔ KV و برچسب مهاجرت را کامل کنید. برای آزمون بدون زمان‌بندی آرایهٔ `crons` را خالی بگذارید. در ارتقا از [راهنمای ورکر موجود](../release/DEPLOY-EXISTING.fa.md) استفاده کنید. از داخل `release` ساختار را قبل از هر تصمیم برای انتشار بررسی کنید.
+۴. از پوشهٔ `release` با دستورهای زیر تنظیم محلی را بسازید و بررسی کنید. راه‌انداز نام ورکر تازه و شناسهٔ KV خالی را می‌گیرد. زمان‌بندی خاموش است. برای ارتقای نصب موجود از [مسیر ارتقا](field-guide.md#upgrade) استفاده کنید.
 
 ```sh
+npm run setup -- --new --fa
 npm run setup -- --fa --installed --config wrangler.deploy.json
 ```
 
-این بررسی به حساب وصل نمی‌شود، درستی واقعی اتصال‌ها و تاریخچه را اثبات نمی‌کند و چیزی نمی‌سازد. تنظیم وب‌هوک روی مسیر HTTPS خارج از `/api/` با `secret_token` همسان، پس از راه‌اندازی جداگانه انجام می‌شود. ابتدا `/diagnostics` را در گفت‌وگوی خصوصی بزنید.
+دستور دوم فقط ساختار فایل محلی را می‌سنجد. پیش از انتشار، حساب و اتصال‌ها را جداگانه بررسی کنید. تنظیم وب‌هوک روی مسیر HTTPS خارج از `/api/` با `secret_token` همسان، پس از راه‌اندازی جداگانه انجام می‌شود. ابتدا `/diagnostics` را در گفت‌وگوی خصوصی بزنید.
 
-۵. در ربات، `/start`، «افزودن حساب» و ارائه‌دهنده را انتخاب کنید. فقط پس از درخواست ربات در چت خصوصی، دسترسی محدود حساب آزمایشی را وارد کنید. با دسترسی خواندن فهرست شروع کنید. دسترسی هزینه یا پایش را تنها برای قابلیت مورد نیاز بدهید. در AWS منطقه را هم بررسی کنید. حساب فعال و هویت آن را با کنسول خودتان تطبیق دهید. اگر حذف پیام تأیید نشد، آن را پاک و در صورت افشا اعتبار را تعویض کنید.
+۵. در گفت‌وگوی خصوصی مدیر، /start و «اتصال اولین حساب» را بزنید. دامنهٔ پنل خودتان را بررسی کنید. کلید محدود را فقط در تنظیمات پنل، بخش «حساب‌ها و نشست‌ها» وارد کنید. در ربات با /accounts حساب را فعال کنید و شناسه و منطقه را با کنسول ارائه‌دهنده تطبیق دهید. اگر کلیدی در چت فرستاده‌اید، آن را نزد ارائه‌دهنده عوض کنید.
 
 ### ارتقا و حذف
 
@@ -90,8 +91,8 @@ Run the first command block without `--fa`. Choose **Panel password** and use `l
 
 For a separate installation follow the diagrams above. Create a dedicated bot with `/newbot` in BotFather. Keep the bot token, webhook secret and encryption key separate. Configure the numeric admin ID, HTTPS origin and panel URL using the [operator guide](operations.md). Keep credentials out of files and reports.
 
-For a **new** Worker, copy the template to a private `release/wrangler.deploy.json`. Supply its name, a dedicated KV namespace ID bound to `KV` and a unique initial SQLite migration tag for `ControlPlane` bound to `CONTROL_PLANE`. Use an empty cron array for unscheduled testing. In `release/` run `npm run setup -- --installed --config wrangler.deploy.json`. This checks local structure only. Verify bindings, secrets, compatibility and migration history separately. Do not replace an existing migration chain.
+For a new Worker, run `npm run setup -- --new` from a clean Git checkout in `release/`. Enter a new Worker name and a dedicated empty KV namespace ID. The wizard creates `wrangler.deploy.json` with an initial SQLite migration and no schedules. Run `npm run setup -- --installed --config wrangler.deploy.json` to check its structure. Follow the [installation steps](field-guide.md#install) for the actual deployment. Preserve existing migration history on upgrades.
 
-After an independently approved installation, register the HTTPS webhook outside `/api/` with the same secret. Use `/diagnostics` in private chat. Add only a disposable, read-only account via `/start`. Verify the account and region before granting any additional scope. For upgrades preserve receipts and restore-test both stores first. For removal reconcile operations, stop webhook and schedules, revoke dedicated credentials and check for shared storage before any deletion. Cloud resources keep running independently.
+After an independently approved installation, register the HTTPS webhook outside `/api/` with the same secret. Use `/diagnostics` in private chat. Choose **Connect first account** after `/start`. Verify your panel domain and enter a disposable read-only credential only in **Settings → Accounts and sessions**. Use `/accounts` in the bot to select the account. Verify the account and region before granting any additional scope. For upgrades preserve receipts and restore-test both stores first. For removal reconcile operations, stop webhook and schedules, revoke dedicated credentials and check for shared storage before any deletion. Cloud resources keep running independently.
 
 For 401 check origin and sign-in method. For 403 confirm the role and account. For 409 reload and compare current settings. For 429 wait. For an uncertain outcome verify the receipt against provider records before deciding what to do.

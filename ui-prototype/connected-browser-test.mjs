@@ -193,33 +193,29 @@ try{
  await check('Scoped catalog, region-aware creation, secret not retained, no fake AWS creation',async()=>{let created=0;await page.route('**/api/create-server',route=>{created++;return route.fulfill({status:202,json:{ok:true,operationState:'accepted',operationId:route.request().headers()['idempotency-key'],count:1,requested:1,partial:false,servers:[{id:'99'}],notification:{delivered:false}}});});await page.getByRole('button',{name:'سرور جدید',exact:true}).click();await page.locator('#create-provider').selectOption('dc_local');await page.locator('#create-ssh-key').waitFor();assert.ok(requests.some(u=>u.includes('/api/catalog?providerId=dc_local')));await page.locator('#create-name').fill('new-fixture');assert.equal(await page.locator('#create-password').count(),0);await page.locator('[name="confirm"]').check();await page.getByRole('button',{name:'ارسال ساخت یک‌باره'}).click();await page.waitForFunction(()=>document.getElementById('toast').textContent.includes('نتیجهٔ ساخت'));assert.equal(created,1);const post=posts.at(-1);assert.equal(post.body.providerId,'dc_local');assert.equal(post.body.providerType,'do');assert.equal(post.body.count,1);assert.equal(Object.hasOwn(post.body,'password'),false);assert.match(post.headers['idempotency-key'],/^[A-Za-z0-9_-]{8,64}$/);assert.equal(await page.locator('#create-password').count(),0);assert.ok(!(await page.locator('body').innerText()).includes('FixturePass123456'));});
  await check('401 clears private views and returns to signed-out state',async()=>{await page.route('**/api/servers',route=>route.fulfill({status:401,json:{error:true}}));await page.locator('#refresh-button').click();await page.locator('#page-content').getByRole('button',{name:'ورود به پنل',exact:true}).waitFor();assert.equal(await page.locator('.server-name, .server-card').count(),0);assert.equal(await page.locator('#new-server-button').isDisabled(),true);assert.equal(await page.locator('#bell-dot').isHidden(),true);assert.equal(await page.locator('[data-coverage-panel]').count(),0);});
  await reload();await login();
- await check('Logout clears private data before the server replies and reports unconfirmed revocation',async()=>{
-  let release;
-  const gate=new Promise(resolve=>{release=resolve;});
-  await page.route('**/api/revoke',async route=>{
-   await gate;
-   await route.fulfill({status:503,json:{ok:false}});
-  });
+ await check('Static login identifies the owner scope and local sign-out keeps the password valid',async()=>{
   await nav('settings');
-  try{
-   await Promise.all([page.waitForRequest(origin+'/api/revoke'),page.getByRole('button',{name:'خروج و ابطال نشست'}).click()]);
-   await page.locator('#page-content').getByRole('button',{name:'ورود به پنل',exact:true}).waitFor();
-   assert.equal(await page.locator('#connection-label').innerText(),'ورود');
-   assert.equal(await page.locator('[data-action=logout], #detail-dialog [data-verb]').count(),0);
-   assert.match(await page.locator('#toast').innerText(),/در حال بررسی ابطال نشست/);
-  }finally{release();}
-  await page.locator('#toast').filter({hasText:'ابطال سمت سرور تأیید نشد'}).waitFor({state:'visible'});
+  assert.match(await page.locator('[data-session-scope]').innerText(),/رمز ثابت/);
+  assert.equal(await page.locator('[data-action=account-security]').count(),0);
+  await page.getByRole('button',{name:'خروج محلی',exact:true}).click();
+  await page.locator('#toast').filter({hasText:'رمز ثابت با خروج باطل نمی‌شود'}).waitFor();
+  await login();
  });
  await reload();
  await check('Bot entry scrubs the link and shows inventory while audit is still pending',async()=>{
   const authGate=Promise.withResolvers(), inventoryGate=Promise.withResolvers(), auditGate=Promise.withResolvers();
+  // Settings reads these admin endpoints. A synthetic session has no real
+  // Worker record and would otherwise trigger an unrelated 401 during logout.
+  for(const [path,json] of Object.entries({
+    'operator-access':{grants:[],requests:[]},'account-reports':{accounts:[]}
+  }))await page.route('**/api/'+path,route=>route.fulfill({json:{ok:true,...json}}));
   await page.route('**/api/bootstrap',async route=>{await authGate.promise;await route.fulfill({json:{ok:true,session:'sess_fixture-only',expiresAt:Date.now()+60000}});});
   await page.route('**/api/auth',route=>route.fulfill({json:{ok:true,authenticated:true,role:'admin'}}));
   await page.route('**/api/servers',async route=>{await inventoryGate.promise;await route.fulfill({json:inventory});});
   await page.route('**/api/audit',async route=>{await auditGate.promise;await route.fulfill({json:{ok:true,audit:[]}});});
   await page.route('**/api/prefs',route=>route.fulfill({json:{ok:true,prefs:{density:'comfortable',views:[]},updatedAt:null}}));
   await page.route('**/api/favorites',route=>route.fulfill({json:{ok:true,items:[]}}));
-  await page.route('**/api/workspace',route=>route.fulfill({json:{ok:true,labels:[],templates:[]}}),{times:1});
+  await page.route('**/api/workspace',route=>route.fulfill({json:{ok:true,labels:[],templates:[]}}));
   await page.route('**/api/backup/status',route=>route.fulfill({json:{ok:true,rpoMs:86400000,scopes:[]}}));
   try{
    await page.goto(origin+'/?bootstrap=fixture.seal#servers',{waitUntil:'domcontentloaded'});
@@ -237,6 +233,48 @@ try{
    assert.ok(!(await page.locator('body').innerText()).includes('sess_fixture-only'));
    assert.equal(await page.evaluate(()=>localStorage.length+sessionStorage.length),0);
   }finally{authGate.resolve();inventoryGate.resolve();auditGate.resolve();}
+ });
+ await check('Logout clears private data before the server replies and reports unconfirmed revocation',async()=>{
+  let release;
+  const gate=new Promise(resolve=>{release=resolve;});
+  await page.route('**/api/revoke',async route=>{
+   await gate;
+   await route.fulfill({status:503,json:{ok:false}});
+  });
+  await nav('settings');
+  try{
+   await page.locator('[data-action=account-security]').waitFor();
+   await Promise.all([page.waitForRequest(origin+'/api/revoke'),page.getByRole('button',{name:'خروج و ابطال نشست'}).click()]);
+   await page.locator('#page-content').getByRole('button',{name:'ورود به پنل',exact:true}).waitFor();
+   assert.equal(await page.locator('#connection-label').innerText(),'ورود');
+   assert.equal(await page.locator('[data-action=logout], #detail-dialog [data-verb]').count(),0);
+   assert.match(await page.locator('#toast').innerText(),/در حال بررسی ابطال نشست/);
+  }finally{release();}
+  await page.locator('#toast').filter({hasText:'ابطال سمت سرور تأیید نشد'}).waitFor({state:'visible'});
+ });
+ await check('First account opens only after Telegram login and returns to the bot without forwarding credentials',async()=>{
+  await page.unroute('**/api/revoke');
+  await page.route('**/api/bootstrap',route=>route.fulfill({json:{ok:true,session:'sess_local-only',expiresAt:Date.now()+60000}}),{times:1});
+  await page.route('**/api/auth',route=>route.fulfill({json:{ok:true,authenticated:true,role:'admin'}}),{times:1});
+  await page.route('**/api/connections',route=>route.fulfill({json:{ok:true,revision:'fixture',accounts:[],regions:[],sessions:[]}}));
+  await page.route('**/api/connections/update',route=>route.fulfill({json:{ok:true,bot:'fixture_bot'}}),{times:1});
+  try{
+    await page.goto('about:blank');
+    await page.goto(origin+'/#bootstrap=fixture.seal&accounts',{waitUntil:'domcontentloaded'});
+    const security=page.locator('#security-body');
+    await security.locator('[name=token]').waitFor();
+    assert.equal(new URL(page.url()).hash,'#settings');
+    assert.match(await page.locator('[data-session-scope]').innerText(),/تلگرام|Telegram/);
+    await security.locator('[name=token]').fill('local-only-canary');
+    await security.locator('form button').click();
+    const link=page.locator('dialog[open] a[href^="https://t.me/"]');
+    await link.waitFor();
+    assert.equal(await link.getAttribute('href'),'https://t.me/fixture_bot?start=accounts');
+    assert.equal(await security.locator('[name=token]').inputValue(),'');
+    assert.ok(!(await page.locator('body').innerText()).includes('local-only-canary'));
+    assert.equal(await page.evaluate(()=>sessionStorage.length+localStorage.length),0);
+    await page.locator('#security-close').click();
+  }finally{await page.unroute('**/api/connections');}
  });
  await check('A rejected bot link restores the manual login form',async()=>{
   await page.route('**/api/bootstrap',route=>route.fulfill({status:401,json:{error:true}}));
@@ -417,9 +455,13 @@ try{
   down=false;
   await intake.getByRole('button',{name:'تلاش دوباره'}).click();
   await intake.getByRole('alert').waitFor({state:'hidden'});
-  await nav('settings');await page.locator('[data-action="logout"]').click();
+  await nav('settings');assert.match(await page.locator('[data-session-scope]').innerText(),/رمز ثابت|static password/i);
+  assert.equal(await page.locator('[data-action=account-security]').count(),0);
+  await page.locator('[data-action="logout"]').click();
   await page.locator('#page-content').getByRole('button',{name:'ورود به پنل',exact:true}).waitFor();
   await login('local-viewer');
+  await nav('settings');assert.match(await page.locator('[data-session-scope]').innerText(),/مشاهده‌گر|Viewers/);
+  assert.equal(await page.locator('[data-action=account-security]').count(),0);
   await nav('operations');
   assert.equal(await intake.count(),0);
   assert.equal(await page.getByText('ledger-regression-42',{exact:true}).count(),0);
